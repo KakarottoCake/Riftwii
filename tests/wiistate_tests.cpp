@@ -191,6 +191,10 @@ void replies() {
     CHECK(rtstate_next_reply(&kept) == 0x1000 && kept.count == 1);
     CHECK(rtstate_next_reply(&kept) == 0x2000 && kept.count == 0);
     CHECK(rtstate_next_reply(&kept) == 0);
+    // One the runtime didn't recognize blocks loads only until the game has it.
+    kept = {2, 1, 2, {0x1000, 0x2000}};
+    CHECK(rtstate_next_reply(&kept) == 0x1000 && kept.unknown == 1);
+    CHECK(rtstate_next_reply(&kept) == 0x2000 && !kept.unknown);
 }
 
 void files() {

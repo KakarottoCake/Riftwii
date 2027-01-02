@@ -150,6 +150,9 @@ struct BootOptions {
     // from by the runtime (requires install_resident and the card; the
     // folder is created when missing). Empty: the save stays on NAND.
     std::string savegame_dir;
+    // Where d2x's NAND emulation keeps the save instead (savegame_dir is
+    // empty then): folder, partition and scope, to tell save states apart.
+    std::string d2x_save_place;
     // <savegame clone>: when the folder is created at this launch (or a
     // hidden marker in it says an earlier clone did not run to its end),
     // the runtime copies the title's NAND save into it before the game's

@@ -3220,7 +3220,8 @@ bool cios_reaches_front_ports(const ImageGame& game, int cios_slot) {
     return false;
 }
 
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter,
+                                  bool log) {
     if (chosen != 0) return {chosen};
     // d2x reads the SD card for this launch: a game on it, a launch that
     // keeps it open, or an RVZ on either drive, whose stub d2x boots from
@@ -3236,8 +3237,10 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
     // splash screen whenever the adapter put a base-58 slot first, adapter
     // plugged in or not, and started on the game's usual choice (#716).
     if (!running_in_dolphin() && is_wii_u() && !riftwii_adapter) {
-        logf("cIOS: the GameCube adapter setting leaves the cIOS choice alone: RiftWii's adapter code stays out of "
-             "this game\n");
+        if (log) {
+            logf("cIOS: the GameCube adapter setting leaves the cIOS choice alone: RiftWii's adapter code stays out of "
+                 "this game\n");
+        }
     } else if (!running_in_dolphin() && is_wii_u()) {
         const std::string& mode = Settings().gc_adapter;
         GcAdapterView seen;
@@ -3245,11 +3248,15 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         std::string why;
         const int slot = adapter ? wii_u_adapter_slot(&why) : 0;
         if (slot) {
-            logf("cIOS: the GameCube adapter on a Wii U: IOS%d first (%s), which reaches every USB port\n", slot,
-                 why.c_str());
+            if (log) {
+                logf("cIOS: the GameCube adapter on a Wii U: IOS%d first (%s), which reaches every USB port\n", slot,
+                     why.c_str());
+            }
             order.push_back(slot);
         } else if (adapter) {
-            logf("cIOS: the GameCube adapter on a Wii U: no d2x on base 58 found\n");
+            if (log) {
+                logf("cIOS: the GameCube adapter on a Wii U: no d2x on base 58 found\n");
+            }
         }
     }
     if (!running_in_dolphin() && game.required_ios != 0) {
@@ -3257,12 +3264,16 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         const int pick = gx_pick_cios(game.id, static_cast<int>(game.required_ios), d2x_slots(),
                                       reads_sd, why);
         if (pick && std::find(order.begin(), order.end(), pick) == order.end()) {
-            logf("cIOS: %s asks for IOS%u; IOS%d %s (USB Loader GX's choice%s%s)\n", game.id.c_str(),
-                 static_cast<unsigned>(game.required_ios), pick, order.empty() ? "first" : "next", why.empty() ? "" : ": ",
-                 why.c_str());
+            if (log) {
+                logf("cIOS: %s asks for IOS%u; IOS%d %s (USB Loader GX's choice%s%s)\n", game.id.c_str(),
+                     static_cast<unsigned>(game.required_ios), pick, order.empty() ? "first" : "next", why.empty() ? "" : ": ",
+                     why.c_str());
+            }
             order.push_back(pick);
         } else if (!why.empty()) {
-            logf("cIOS: %s\n", why.c_str());
+            if (log) {
+                logf("cIOS: %s\n", why.c_str());
+            }
         }
     }
     for (int slot : {249, 250, 251}) {
@@ -3275,8 +3286,10 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         order = keyboard_slots_first(order, d2x_slots(), reads_sd);
         std::string list;
         for (int slot : order) list += (list.empty() ? "" : ", ") + std::to_string(slot);
-        logf("cIOS: %s reads a USB keyboard, which d2x bases 57-59 have no driver for: preferred slots %s\n",
-             game.id.c_str(), list.c_str());
+        if (log) {
+            logf("cIOS: %s reads a USB keyboard, which d2x bases 57-59 have no driver for: preferred slots %s\n",
+                 game.id.c_str(), list.c_str());
+        }
     }
     // Adapter, per-game, conventional and keyboard choices keep their
     // precedence. Only the remaining known d2x slots extend that order.

@@ -415,8 +415,11 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
     }
     // Imports remain available throughout the game. Only a launch with a
-    // pending clone needs to retain room for its NAND directory listing.
-    const std::uint32_t fs_state_bytes = rt_fs_state_bytes(options.savegame.enabled, options.savegame.clone);
+    // pending clone needs to retain room for its NAND directory listing, or
+    // one with save states: the next start, with the clone done, must place
+    // everything where this one does.
+    const std::uint32_t fs_state_bytes =
+        rt_fs_state_bytes(options.savegame.enabled, options.savegame.clone || options.savegame.clone_room);
     // <dlc>: the card's titles go after the savegame state, in the block the
     // runtime reads them from (one record per title, a few KiB each).
     if (options.dlc.enabled) {

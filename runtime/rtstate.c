@@ -440,6 +440,8 @@ uint32_t rtstate_next_reply(struct rtstate_replies* queue) {
     if (!reply) return 0;
     --queue->count;
     for (i = 0; i < queue->count; ++i) queue->blocks[i] = queue->blocks[i + 1];
+    /* The game has them all now: none stands in the way of a later load. */
+    if (!queue->count) queue->unknown = 0;
     return reply;
 }
 

@@ -12396,9 +12396,15 @@ static bool StateCardHeldForSaves(const FrontendState& state)
 	}
 	// A game on the SD card with a known cIOS: d2x keeps the saves there
 	// only on base 56 or 57, and RiftWii does on another (launchrun.cpp).
+	// With none chosen, the first one the launch tries counts.
 	if (image->device == riftwii::wii::ImageDevice::Sd) {
 		const int picked = riftwii::effective_game_cios(state.model.game, riftwii::wii::Settings());
-		const int base = riftwii::wii::d2x_base(picked != 0 ? picked : riftwii::wii::MenuCiosSlot());
+		int slot = picked != 0 ? picked : riftwii::wii::MenuCiosSlot();
+		if (slot == 0) {
+			const auto order = riftwii::wii::image_cios_order(*image, 0, true, true, false);
+			if (!order.empty()) slot = order.front();
+		}
+		const int base = riftwii::wii::d2x_base(slot);
 		if (base != 0 && base != 56 && base != 57) return false;
 	}
 	return true;

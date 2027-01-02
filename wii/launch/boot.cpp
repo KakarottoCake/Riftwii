@@ -2309,6 +2309,7 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
     hash.field(options.savegame_clone);
     hash.field(options.file_device);
     hash.list(options.savegame_dir);
+    hash.list(options.d2x_save_place);
     hash.list(options.main_dol);
     hash.list(g_extras.cheat_gct);
     for (const auto& patch : options.memory_patches) {
@@ -6939,6 +6940,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
+    savegame.clone_room = state_requested && effective.savegame_clone;
     if (effective.savegame_dir.empty() && effective.install_resident && dlc.enabled) {
         // A pack whose only redirect is its downloadable content has no save
         // folder, but the card log is still made: a tester's problem report

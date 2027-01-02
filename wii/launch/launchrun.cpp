@@ -648,6 +648,8 @@ void KeepOwnSaves(const Session& s, bool xml_saves, BootOptions& options) {
     if (xml_saves || options.savegame_dir.empty()) return;
     if (s.d2x_saves) {
         logf("Saves: kept by d2x's NAND emulation in %s\n", options.savegame_dir.c_str());
+        options.d2x_save_place = options.savegame_dir + (s.own_saves_whole ? "|whole NAND|" : "|game|") +
+                                 std::to_string(s.own_saves_usb_partition);
         options.savegame_dir.clear();
         options.savegame_clone = false;
         options.savegame_clone_empty = false;

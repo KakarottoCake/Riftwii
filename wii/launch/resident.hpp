@@ -36,6 +36,7 @@ namespace riftwii::wii {
 struct SavegameOptions {
     bool enabled = false;
     bool clone = false;      // the runtime copies the NAND save into the folder before the game's first request
+    bool clone_room = false; // set its room aside even with no copy to make: a save state needs the same layout at every start
     std::string prefix;      // "/title/<type>/<game id in hex>/data" from the TMD's title id, no trailing slash
     rtfat_volume volume{};   // the card's geometry and the folder's first cluster (wii/storage/sdfile.hpp)
     // Riivolution's "file" device (runtime/rtfs.h), served from the card's

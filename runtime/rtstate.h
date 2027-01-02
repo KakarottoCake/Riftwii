@@ -234,7 +234,8 @@ struct rtstate_replies {
 /* The block for rtstate_nudge, in the card request's page. */
 #define RTSTATE_NUDGE_OFFSET 768u
 
-/* Take the oldest kept reply to the game, or 0. */
+/* Take the oldest kept reply to the game, or 0. `unknown` counts the
+ * unrecognized ones since the queue was last empty. */
 uint32_t rtstate_next_reply(struct rtstate_replies* queue);
 
 /* Does this answer belong to a request of ours? `card` is the card request's
