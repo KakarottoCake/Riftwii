@@ -4,6 +4,10 @@
 
 #include "riftwii/textlines.hpp"
 
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
 namespace riftwii {
 bool parse_dlc_content_name(const std::string& name, DlcContentName& out) {
     const bool by_index = name.size() == 7 && ends_with_no_case(name, ".bin");
@@ -76,6 +80,123 @@ bool choose_dlc_tmd(const std::vector<Fat32Entry>& files, const Fat32Entry*& out
         error = "holds several title metadata files (" + names + "): name the one to use title.tmd";
     }
     return false;
+}
+
+std::string dlc_content_file_name(std::uint16_t index, std::uint32_t id) {
+    char name[16];
+    if (index <= 999) {
+        std::snprintf(name, sizeof name, "%03u.bin", static_cast<unsigned>(index));
+    } else {
+        std::snprintf(name, sizeof name, "%08x.app", static_cast<unsigned>(id));
+    }
+    return name;
+}
+
+namespace {
+
+constexpr std::size_t kTmdHeaderBytes = 0x1E4;  // an RSA-2048 TMD up to its first record
+constexpr std::size_t kTmdRecordBytes = 36;
+constexpr std::size_t kMaxMergedContents = 512;
+
+std::uint32_t read_be(const std::vector<std::uint8_t>& bytes, std::size_t at, unsigned count) {
+    std::uint32_t value = 0;
+    for (unsigned i = 0; i < count; ++i) value = (value << 8) | bytes[at + i];
+    return value;
+}
+
+// The TMD's record count, or false when its bytes don't hold them.
+bool tmd_count(const std::vector<std::uint8_t>& tmd, std::size_t& count) {
+    if (tmd.size() < kTmdHeaderBytes || read_be(tmd, 0, 4) != 0x10001) return false;
+    count = read_be(tmd, 0x1DE, 2);
+    return tmd.size() >= kTmdHeaderBytes + count * kTmdRecordBytes;
+}
+
+std::uint16_t record_index(const std::vector<std::uint8_t>& tmd, std::size_t record) {
+    return static_cast<std::uint16_t>(read_be(tmd, kTmdHeaderBytes + record * kTmdRecordBytes + 4, 2));
+}
+
+}  // namespace
+
+bool merge_dlc_tmds(const std::vector<std::uint8_t>& installed, const std::vector<std::uint8_t>& incoming,
+                    std::vector<std::uint8_t>& out, std::string& error) {
+    std::size_t installed_count = 0;
+    std::size_t incoming_count = 0;
+    if (!tmd_count(installed, installed_count) || !tmd_count(incoming, incoming_count)) {
+        error = "the installed title.tmd or the WAD's TMD is damaged";
+        return false;
+    }
+    if (std::memcmp(installed.data() + 0x18C, incoming.data() + 0x18C, 8) != 0) {
+        error = "the folder already holds another title's content (the SD card ignores upper and lower case, so the "
+                "two can't share it)";
+        return false;
+    }
+    const std::uint32_t installed_version = read_be(installed, 0x1DC, 2);
+    const std::uint32_t incoming_version = read_be(incoming, 0x1DC, 2);
+    const bool incoming_is_base = incoming_version != installed_version ? incoming_version > installed_version
+                                                                        : incoming_count >= installed_count;
+    const std::vector<std::uint8_t>& base = incoming_is_base ? incoming : installed;
+    const std::vector<std::uint8_t>& other = incoming_is_base ? installed : incoming;
+    const std::size_t base_count = incoming_is_base ? incoming_count : installed_count;
+    const std::size_t other_count = incoming_is_base ? installed_count : incoming_count;
+
+    // Every record, the base's first: (index, where its bytes are).
+    std::vector<std::pair<std::uint16_t, const std::uint8_t*>> records;
+    for (std::size_t i = 0; i < base_count; ++i)
+        records.push_back({record_index(base, i), base.data() + kTmdHeaderBytes + i * kTmdRecordBytes});
+    bool added = false;
+    for (std::size_t i = 0; i < other_count; ++i) {
+        const std::uint16_t index = record_index(other, i);
+        const bool known = std::any_of(records.begin(), records.end(),
+            [&](const std::pair<std::uint16_t, const std::uint8_t*>& record) { return record.first == index; });
+        if (known) continue;
+        records.push_back({index, other.data() + kTmdHeaderBytes + i * kTmdRecordBytes});
+        added = true;
+    }
+    if (!added) {
+        out = base;
+        error.clear();
+        return true;
+    }
+    if (records.size() > kMaxMergedContents) {
+        error = "together the installed content and this WAD list more than 512 contents";
+        return false;
+    }
+    std::stable_sort(records.begin(), records.end(),
+        [](const std::pair<std::uint16_t, const std::uint8_t*>& a, const std::pair<std::uint16_t, const std::uint8_t*>& b) {
+            return a.first < b.first;
+        });
+    std::vector<std::uint8_t> merged(base.begin(), base.begin() + kTmdHeaderBytes);
+    merged[0x1DE] = static_cast<std::uint8_t>(records.size() >> 8);
+    merged[0x1DF] = static_cast<std::uint8_t>(records.size());
+    for (const auto& record : records) merged.insert(merged.end(), record.second, record.second + kTmdRecordBytes);
+    out.swap(merged);
+    error.clear();
+    return true;
+}
+
+bool dlc_title_for_game(const std::string& game_id, const std::string& code) {
+    if (game_id.size() < 4 || code.size() != 4) return false;
+    return ascii_lower(game_id[0]) == ascii_lower(code[0]) && game_id[1] == code[1] && game_id[3] == code[3];
+}
+
+std::vector<std::string> installed_dlc_for_game(const std::string& game_id,
+                                                const std::vector<InstalledDlcFolder>& folders) {
+    std::vector<std::string> names;
+    for (const InstalledDlcFolder& folder : folders) {
+        if (!folder.is_directory || !folder.has_marker || !folder.has_tmd) continue;
+        if (!dlc_title_for_game(game_id, folder.name)) continue;
+        names.push_back(folder.name);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+InstalledDlcUse choose_installed_dlc_use(bool installed, const std::string& pack_dlc_dir, bool d2x_keeps_card) {
+    if (!installed) return InstalledDlcUse::None;
+    // A pack's <dlc> is what the player picked for this launch: it wins.
+    if (!pack_dlc_dir.empty()) return InstalledDlcUse::PackWins;
+    if (d2x_keeps_card) return InstalledDlcUse::CardTaken;
+    return InstalledDlcUse::Served;
 }
 
 }  // namespace riftwii

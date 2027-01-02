@@ -385,7 +385,7 @@ void test_model() {
     EXPECT_EQ(m.code_builds()[0]->gct_path, std::string("sd:/rex_/RSBE01.GCT"));
     // Never compiled: no Riivolution work, so a plain boot.
     EXPECT_TRUE(m.selections().empty());
-    EXPECT_FALSE(needs_launch_pipeline(!m.selections().empty(), m.save_mode));
+    EXPECT_FALSE(needs_launch_pipeline(!m.selections().empty(), m.save_mode, false));
     // Remembered like a pack.
     const std::string saved = m.save();
     LaunchModel again;

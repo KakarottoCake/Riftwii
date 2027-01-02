@@ -241,6 +241,7 @@ unsigned read_wads(const std::vector<WadFile>& files, const SharedNandLookup& na
     unsigned unreadable = 0;
     mkdir("sd:/riftwii", 0777);
     mkdir(kCache, 0777);
+    unsigned dlc_wads = 0;  // downloadable content: counted once per look
     for (const WadFile& file : files) {
         if (look.stopped()) return unreadable;
         if (const NandChannel* known = known_wad(look, file)) {
@@ -259,6 +260,11 @@ unsigned read_wads(const std::vector<WadFile>& files, const SharedNandLookup& na
         if (!source || !read_wad_metadata(*source, metadata, error)) {
             logf("WiiWare folder: %s was left out because %s.\n", path.c_str(), error.c_str());
             ++unreadable;
+            continue;
+        }
+        if (wad_is_dlc(metadata)) {
+            // Songs and other extras are no game of their own: no Home tile.
+            ++dlc_wads;
             continue;
         }
         const ChannelClass kind = classify_channel(metadata.tmd.title_id);
@@ -313,6 +319,9 @@ unsigned read_wads(const std::vector<WadFile>& files, const SharedNandLookup& na
         channel.playable = true;  // its program is in the validated WAD
         if (!try_push_back(found, std::move(channel))) break;
     }
+    if (dlc_wads != 0)
+        logf("WiiWare folder: %u WAD(s) of downloadable content left out (not games); Settings > Games > Manage "
+             "emulated NAND > Install WAD files installs them from sd:/wad.\n", dlc_wads);
     return unreadable;
 }
 

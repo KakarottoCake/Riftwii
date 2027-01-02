@@ -114,9 +114,17 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
         return false;
     }
     if (!parse_tmd_contents(result.tmd_bytes.data(), result.tmd_bytes.size(), result.tmd, error)) return false;
-    if ((result.tmd.title_id >> 32) != kDownloadedChannels || channel_code(result.tmd.title_id).empty() ||
-        result.tmd.contents.empty() || result.tmd.contents.size() > 512 ||
-        tmd_content_by_index(result.tmd, result.tmd.boot_index) == nullptr) {
+    // Downloadable content (Rock Band's songs) is a title of its own with
+    // no program: the game opens its contents. Only the program check is
+    // left out for it; every other check below applies to both kinds.
+    const bool dlc = wad_is_dlc(result);
+    if (result.tmd.contents.empty() || result.tmd.contents.size() > kMaxWadContents) {
+        error = dlc ? "the WAD's downloadable content lists no contents, or more than 512"
+                    : "the WAD does not describe a channel with a program";
+        return false;
+    }
+    if (!dlc && ((result.tmd.title_id >> 32) != kDownloadedChannels || channel_code(result.tmd.title_id).empty() ||
+                 tmd_content_by_index(result.tmd, result.tmd.boot_index) == nullptr)) {
         error = "the WAD does not describe a channel with a program";
         return false;
     }
@@ -133,7 +141,13 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
             }
         }
     }
-    if (!wad_content_places(layout, result.tmd, result.places, error)) return false;
+    if (!wad_content_places(layout, result.tmd, result.places, error)) {
+        // Every installable WAD the public tools know stores every content
+        // its TMD lists, back to back. Only the Wii Menu's SD backups
+        // ("Bk" WADs, encrypted for one console) leave some out.
+        if (dlc) error += ": the WAD holds fewer contents than its TMD lists, which RiftWii can't install";
+        return false;
+    }
     Sha1 hash;
     hash.update(header, sizeof header);
     hash.update(result.ticket.data(), result.ticket.size());
@@ -145,6 +159,21 @@ bool read_wad_metadata(const ByteSource& source, WadMetadata& out, std::string& 
     out = std::move(result);
     return true;
 }
+
+std::string dlc_title_code(std::uint64_t title_id) {
+    if (static_cast<std::uint32_t>(title_id >> 32) != kDownloadableContent) return "";
+    std::string code;
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        const char c = static_cast<char>((title_id >> shift) & 0xFF);
+        const bool letter = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        const bool digit = c >= '0' && c <= '9';
+        if (!letter && !digit) return "";
+        code += c;
+    }
+    return code;
+}
+
+bool wad_is_dlc(const WadMetadata& metadata) { return !dlc_title_code(metadata.tmd.title_id).empty(); }
 
 void clear_wad_key(std::uint8_t* bytes, std::size_t size) {
     volatile std::uint8_t* destination = bytes;
