@@ -60,7 +60,8 @@ static inline int rtstate_at_rest(const struct rt_context* ctx, const struct rt_
     if (!ctx) return 1;
     if (ctx->magic != RT_CONTEXT_MAGIC || ctx->restart.asked != ctx->restart.refused) return 0;
     for (i = 0; i < RT_MAX_PENDING; ++i) {
-        if (ctx->pending[i].in_use || ctx->retry[i]) return 0;
+        /* A released record keeps the count of its failed tries. */
+        if (ctx->pending[i].in_use) return 0;
     }
     if (rvz && (rvz->busy || rvz->net_ahead || rvz->on_net)) return 0;
     if (!st) return 1;

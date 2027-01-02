@@ -18941,6 +18941,7 @@ T.update({
         'Experimental. Segure - e + por um segundo com Baixo para salvar ou Cima para carregar. Salvar no jogo após carregar um estado anterior substitui o progresso mais recente.',
         'Sperimentale. Tieni premuti - e + per un secondo con Giù per salvare o Su per caricare. Se carichi uno stato precedente e salvi nel gioco, perderai i progressi più recenti.'),
     'Save states': ('Estados guardados', 'ステートセーブ', 'Estados salvos', 'Stati salvati'),
+    'Not with cheats': ('No con trucos', 'チートとは使えません', 'Não com trapaças', 'Non con i trucchi'),
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.': (
         'En el juego, mantén L, R, Z y Abajo un momento para guardar, o L, R, Z y Arriba para volver.',
         'ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。',
@@ -18949,18 +18950,21 @@ T.update({
 })
 MORE["ko"].update({
     'Save states': '상태 저장',
+    'Not with cheats': '치트와 함께 쓸 수 없음',
     'Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress.': '실험 기능입니다. -와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다. 이전 상태를 불러온 뒤 게임에서 저장하면 새 진행 상황을 덮어씁니다.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         '게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다.',
 })
 MORE["fr"].update({
     'Save states': 'États sauvegardés',
+    'Not with cheats': 'Pas avec des triches',
     'Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress.': 'Expérimental. Maintenez - et + une seconde avec Bas pour sauvegarder ou Haut pour charger. Sauvegarder dans le jeu après avoir chargé un ancien état remplace la progression récente.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         'En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir.',
 })
 MORE["ru"].update({
     'Save states': 'Сохранения состояния',
+    'Not with cheats': 'Не с читами',
     'Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress.': 'Экспериментальная функция. Удерживайте - и + секунду с кнопкой вниз для сохранения или вверх для загрузки. Сохранение в игре после загрузки старого состояния заменит более новый прогресс.',
     'In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back.':
         'В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться.',

@@ -5,15 +5,20 @@ Dolphin. [GameCube save states](SAVESTATES.md) use a different runtime.
 
 ## What the worktree builds
 
-In an eligible Wii game's Options, turn on Save states. The older test setting
-`wii_save_states = on` in `sd:/riftwii/choices/<ID>.txt` also works.
+In an eligible Wii game's Options, turn on Save states. A mod's own tile
+keeps its own setting. Save states and cheats do not work together, and
+the row says so while a cheat is on.
 Hold - and + for a second with Down to save or Up to load. Use a disposable
-Dolphin profile and card. The game uses one continuous 80 MiB
-allocation at `sd:/riftwii/wii/states/<ID>.state`. Keep it private. Use only
-your own states. A restart allows another save to the same file if the
-size, signature and game ID match or every byte is zero. An interrupted
-save can leave a file with a blank header and nonzero data. Move that
-file aside before trying again.
+Dolphin profile and card. The game uses one 80 MiB file at
+`sd:/riftwii/wii/states/<ID>.state`, in up to 256 pieces on the card.
+Keep it private. Use only your own states. A restart allows another save to the same file if the
+size, signature and game ID match or the header is blank. It is blank in a
+new file, and after a save that was cut short: there is then nothing to
+load until the next save. A file with another signature or game is left alone.
+
+The image ends at `0x93600000`, where most IOS versions begin. If the
+game's IOS begins lower, save states stay off for that launch and boot.log
+says so.
 
 For a pack or a redirected save, RiftWii prepares the state file before
 handing the card to the resident file server. Both then use the same open
@@ -239,7 +244,12 @@ report which check failed.
 
 An empty graphics queue only says the chip took the commands. Check for a
 copy to the screen that cleared the picture and no drawing since, as in
-`gc_list_between_pictures`. Account for any bytes still in the processor's
+`gc_list_between_pictures`. Some games show a finished picture only when
+the next one is due and rest before that: New Super Mario Bros. Wii does in
+Gecko, and never passed that check in four seconds. After a tenth of a
+second, the end of a picture with no drawing since will do too
+(`gc_list_at_rest`). The old picture can then show once after a load. The
+game must also have taken the chip's word that the picture is done. Account for any bytes still in the processor's
 32-byte write buffer. Check the disc, outstanding requests and sound on
 both save and load. Require the second half of the playing sound buffer,
 no transfer, interrupt or mail pending and a full millisecond of quiet.
@@ -348,7 +358,7 @@ It then uses the effective settings and compiled replacements.
 Favorites and cover choices do not enter it. Memory patches include the
 bytes read from value files. RiftWii records paths, sizes, modification
 times and first clusters during pack lookup. It checks the redirect table,
-executable, cheats, inline data, RVZ and group extents and the group bytes
+executable, the game's image file, cheats, inline data, RVZ and group extents and the group bytes
 already in memory. It samples the first and last sectors of the RVZ and
 of large SD and USB redirects. USB sampling requires 512-byte sectors. Small redirects are sampled only near the start
 of the list. An in-place edit with unchanged size, location and timestamp
@@ -513,7 +523,8 @@ Unused gaps separate the stack, requests and transfer buffers.
 | 65,536 | Compression table | 8,192 |
 | 94,208 | Return stub and room for its stack | 3,072 |
 | 98,304 | Action history | 512 |
-| 99,328 | Live resident location, launch checksum and check time | 20 |
+| 99,328 | Live resident location, launch checksum and check time, number of file pieces | 24 |
+| 99,360 | The state file's pieces on the card: first sector and length of each | 2,048 |
 | 102,400 | Live and saved file tables and outstanding file requests | 10,240 |
 | 126,976 | Private requests, replies and controller data | 8,192 |
 | 155,648 | Stack top, grows down | |
@@ -527,7 +538,7 @@ packet. It holds the header or registers only between block transfers.
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
 in-game code, subject to the same build limits and executable memory checks.
-The current build check allows 20,992 bytes of state code. Five 16-byte
+The current build check allows 21,504 bytes of state code. Five 16-byte
 jumps must fit unused slots in the existing area. Reserve data at the low end of
 the game's second memory arena after the other hooks, raising the arena
 start before the game runs. Refuse unsupported layouts. Keep this reservation

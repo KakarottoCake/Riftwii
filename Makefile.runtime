@@ -278,7 +278,7 @@ STATEOBJS := $(STATEOUT)/state_entry.o $(STATEOUT)/rtstate.o
 # It is close to its limit too: the same settings as the netplay blob's below, those that help here.
 $(STATEOUT)/rtstate.o: private CFLAGS += -fno-move-loop-invariants -fno-tree-loop-im -fno-shrink-wrap -fira-region=all \
     -fno-optimize-sibling-calls
-STATE_CHECK = @bytes=$$(wc -c < $@); test $$bytes -le 20992 || { echo "Wii state code exceeds 20992 by $$((bytes-20992)) bytes"; rm -f $@; exit 1; }
+STATE_CHECK = @bytes=$$(wc -c < $@); test $$bytes -le 21504 || { echo "Wii state code exceeds 21504 by $$((bytes-21504)) bytes"; rm -f $@; exit 1; }
 
 # The in-game screenshot blob (runtime/shot): IOS_IoctlvAsync and PADRead
 # hooks, installed only when the option is on.

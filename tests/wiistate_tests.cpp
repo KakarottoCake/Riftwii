@@ -91,6 +91,28 @@ void moment() {
     CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
     s.now = 4 * RTSTATE_SECOND;
     CHECK(rtstate_moment(&wait, &s) == RTSTATE_TIMEOUT);
+
+    // A game that rests with its finished picture still to be shown, as the
+    // list of New Super Mario Bros. Wii ends there: the settings of the next
+    // one, and no drawing. It will do after a tenth of a second.
+    std::uint8_t waiting[] = {0x61, 0x4B, 0, 0, 0, 0x61, 0x52, 0, 0x48, 0, 0x80, 0, 0, 0x61, 0x45, 0, 0, 2,
+                              0x61, 0, 0, 0, 0x11, 0x10, 0, 0, 0x10, 0x1A, 0x43, 0xA0, 0, 0, 0, 0};
+    wait = {};
+    s.now = 0;
+    s.ring = waiting;
+    s.ring_bytes = sizeof(waiting);
+    CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
+    s.now = RTSTATE_PICTURE_WAIT - 1;
+    CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
+    ++s.now;
+    CHECK(rtstate_moment(&wait, &s) == RTSTATE_READY);
+    for (const std::uint8_t command : {0x80, 0x40}) {  // it has begun to draw the next
+        waiting[32] = command;
+        CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
+    }
+    waiting[32] = 0;
+    waiting[17] = 0;  // not the end of a picture
+    CHECK(rtstate_moment(&wait, &s) == RTSTATE_WAIT);
 }
 
 void replies() {
@@ -627,7 +649,7 @@ void shared_card() {
     static rt_rvz_state rvz{};
     ctx.magic = RT_CONTEXT_MAGIC;
     CHECK(rtstate_at_rest(&ctx, &st, &rvz));
-    for (auto* owner : {&ctx.pending[RT_MAX_PENDING - 1].in_use, &ctx.retry[0], &ctx.restart.asked,
+    for (auto* owner : {&ctx.pending[RT_MAX_PENDING - 1].in_use, &ctx.restart.asked,
                         &st.fs.busy, &st.dead, &st.fs.volume.mutation_uncertain, &st.queue_count,
                         &st.pend.in_use, &st.snoop[RT_FS_SNOOPS - 1].in_use, &st.job.tag.in_use,
                         &st.deliver[RT_FS_DELIVERS - 1].in_use, &st.clone_pending, &st.copy_busy,

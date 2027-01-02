@@ -1067,7 +1067,7 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
         error = "cannot find " + path + (error.empty() ? "" : ": " + error);
         return false;
     }
-    RecordStateFile(path, file.entry.size, file.entry.modified, 0);
+    RecordStateImage(path, file.entry.size, file.entry.modified);
     g_rvz_volume_file = file;
     g_rvz_on_usb = usb;
     g_rvz_file = std::make_shared<VolumeFileSource>(*volume, file);
@@ -1287,6 +1287,12 @@ bool open_disc(const UsbImage& image, ImageGame& game, std::string& error) {
         return false;
     }
     if (!build_usb_fragments(image, game.fragments, error)) return false;
+    game.image_bytes = 0;
+    game.image_dates = 0;
+    for (const UsbImagePiece& piece : image.pieces) {
+        game.image_bytes += piece.file.entry.size;
+        game.image_dates = game.image_dates * 31 + piece.file.entry.modified;
+    }
     // The IOS the game asks for, for USB Loader GX's cIOS choice.
     {
         std::vector<PartitionEntry> table;
@@ -4046,6 +4052,7 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     if (!di::configure_frag(device,storage,static_cast<std::uint32_t>(bytes.size()),error)) { error = "d2x F9 fragment setup failed: " + error; return post_reload_failure(log_path, error); }
     logf("%s: d2x accepted the disc map after %u ms.\n", device_name(game.device),
          static_cast<unsigned>(ticks_to_millisecs(gettime() - fragment_setup_started)));
+    if (!rvz) RecordStateImage(game.path, game.image_bytes, game.image_dates);
     // Existing physical probes reset the drive. Disable reset after F9 so
     // the following virtual probe cannot clear d2x's emulation state.
     logf("%s: d2x F6 reset-disable\n", device_name(game.device));

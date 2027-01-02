@@ -6801,5 +6801,8 @@ msgstr "試験中。-と+を下と一緒に1秒押すと保存、上と一緒に
 msgid "Save states"
 msgstr "ステートセーブ"
 
+msgid "Not with cheats"
+msgstr "チートとは使えません"
+
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。"

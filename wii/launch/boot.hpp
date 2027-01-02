@@ -215,6 +215,7 @@ struct LaunchExtras {
     std::string gc_lan;
     std::string gc_lan_host;
     std::string gc_save_states;  // the page's Save states, likewise
+    bool wii_save_states = false;  // the same of a Wii game
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode
@@ -300,6 +301,8 @@ struct LaunchExtras {
 };
 void SetLaunchExtras(LaunchExtras extras);
 void RecordStateFile(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t first);
+// The game's disc image. A later call replaces an earlier, failed try.
+void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified);
 void RecordStateGroups(const std::vector<std::uint8_t>& groups);
 // What SetLaunchExtras set, for a launch that does not go through
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to

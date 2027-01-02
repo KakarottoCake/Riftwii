@@ -150,6 +150,8 @@ public:
                     error = "'" + key + "' is a directory";
                     return OpenStatus::Invalid;
                 }
+                RecordStateFile(key, file.entry.size, file.entry.modified,
+                                file.fragments.empty() ? 0 : static_cast<std::uint32_t>(file.fragments.front().sector));
                 found = usb_files_.emplace(key, std::move(file)).first;
             }
             auto source = std::make_unique<UsbFileSource>(found->second, *volume);

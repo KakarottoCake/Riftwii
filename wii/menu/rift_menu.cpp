@@ -12697,8 +12697,12 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		states.card_busy = state.use_share || StateCardHeldForSaves(state);
 		if (!riftwii::wii_state_refusal(state.game_id, states)) {
 			const bool on = state.model.game.wii_save_states;
-			append(W::WiiSaveStates, MenuRow(FlowRow::Kind::Toggle, tr("Save states"),
-				on ? tr("On") : tr("Off"), on));
+			FlowRow row = MenuRow(FlowRow::Kind::Toggle, tr("Save states"), on ? tr("On") : tr("Off"), on);
+			if (state.model.game.cheats && !AppliedCheatNames(state).empty()) {
+				row = MenuRow(FlowRow::Kind::Option, tr("Save states"), tr("Not with cheats"), false);
+				row.dim = true;
+			}
+			append(W::WiiSaveStates, row);
 		}
 		if (settingsOnly && GameRowNotApplied(state.game_id, W::Cheats)) show({W::Cheats});
 		show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker, W::GameCrashLogs, W::GcControllers});

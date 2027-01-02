@@ -6801,5 +6801,8 @@ msgstr "Экспериментальная функция. Удерживайт�
 msgid "Save states"
 msgstr "Сохранения состояния"
 
+msgid "Not with cheats"
+msgstr "Не с читами"
+
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "В игре удерживайте L, R, Z и вниз, чтобы сохранить, или L, R, Z и вверх, чтобы вернуться."

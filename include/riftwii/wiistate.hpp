@@ -28,6 +28,7 @@ struct WiiStateOptions {
     bool riftplay = false;
     bool lan = false;
     bool code_build = false;
+    bool cheats = false;
     bool channel = false;
     bool virtual_sd = false;
     bool card_busy = false;
@@ -38,6 +39,7 @@ struct WiiStateOptions {
 inline const char* wii_state_refusal(const std::string& id, const WiiStateOptions& options) {
     if (!options.enabled) return "Wii save states are off.";
     if (options.riftplay || options.lan) return "Wii save states are unavailable during network play.";
+    if (options.cheats) return "Wii save states do not work together with cheats.";
     if (options.channel) return "Wii save states are unavailable for channels.";
     if (options.code_build) return "Wii save states are unavailable for code builds.";
     if (options.virtual_sd) return "Wii save states need the physical SD card to themselves.";

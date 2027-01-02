@@ -9,16 +9,22 @@
 extern "C" {
 #endif
 
-#define RTSTATE_CODE_BYTES 20992u
+#define RTSTATE_CODE_BYTES 21504u
 #define RTSTATE_SHARE_OFFSET 158720u
+#define RTSTATE_RUNS_OFFSET (RTSTATE_SHARE_OFFSET - 32u)
 struct rtstate_share {
     uint32_t context;
     uint32_t first;
     uint32_t end;
     uint32_t launch;
     uint32_t fingerprint_ms;
+    uint32_t runs;  /* the state file's pieces on the card, at RTSTATE_RUNS_OFFSET */
 };
 
+/* Some games show a finished picture only once the next one is wanted, and
+ * rest before that (New Super Mario Bros. Wii in Gecko). A short wait for
+ * the better moment, then that one will do: the old picture shows once. */
+#define RTSTATE_PICTURE_WAIT (RTSTATE_SECOND / 10u)
 #define RTSTATE_WORK_BYTES 0x40000u
 #define RTSTATE_JUMPS 5u  /* controller, idle, submit, register write and reply */
 #define RTSTATE_MAGIC 0x52575436u

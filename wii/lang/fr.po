@@ -6801,5 +6801,8 @@ msgstr "Expérimental. Maintenez - et + une seconde avec Bas pour sauvegarder ou
 msgid "Save states"
 msgstr "États sauvegardés"
 
+msgid "Not with cheats"
+msgstr "Pas avec des triches"
+
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir."

@@ -6801,5 +6801,8 @@ msgstr "실험 기능입니다. -와 +를 아래와 함께 1초간 누르면 저
 msgid "Save states"
 msgstr "상태 저장"
 
+msgid "Not with cheats"
+msgstr "치트와 함께 쓸 수 없음"
+
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "게임에서 L, R, Z와 아래를 잠시 누르고 있으면 저장하고, L, R, Z와 위로 돌아갑니다."
