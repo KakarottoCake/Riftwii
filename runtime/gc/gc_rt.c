@@ -29,6 +29,12 @@ static struct gc_netplay* gc_play(struct gc_rt_context* ctx) {
 #include "gc_volume.h"
 #include "gc_load.h"
 #include "gc_disc.h"
+#if GC_SAVE_STATES
+#include "gc_state.h"
+static void gc_state_beat(struct gc_rt_context* ctx, uint32_t os_context);
+static void gc_state_write_log(struct gc_rt_context* ctx);
+static void gc_state_log_leave(struct gc_rt_context* ctx);
+#endif
 #if GC_PROGRAMS
 #include "gc_programs.h"
 #endif
@@ -1145,10 +1151,13 @@ void gc_di_finish(struct gc_rt_context* ctx, uint32_t cb, int with_imm, uint32_t
 }
 
 /* A frame buffer register's address: bits 0-23, shifted by 5 when bit 28
- * (the page offset) is set, as the SDK writes it. */
+ * (the page offset) of the top field's register is set, as the SDK does for a
+ * picture above 16 MB (Super Mario Strikers). That bit counts for both fields:
+ * without it the bottom field's address points into the game's code. */
+#define GC_VI_FB_SHIFTED 0x10000000u
 static uint32_t gc_vi_fb(uint32_t reg) {
-    const uint32_t v = gc_read32(reg);
-    return (v & 0x10000000u) ? (v & 0x00FFFFFFu) << 5 : (v & 0x00FFFFFFu);
+    const uint32_t address = gc_read32(reg) & 0x00FFFFFFu;
+    return (gc_read32(GC_VI_TFBL) & GC_VI_FB_SHIFTED) != 0 ? address << 5 : address;
 }
 /* Whether the VI shows a picture now: on, with active lines and a frame
  * buffer in MEM1. The SDK blanks the screen by setting no active lines
@@ -1493,6 +1502,9 @@ void gc_on_alarm(struct gc_rt_context* ctx, uint32_t alarm, uint32_t os_context)
         }
         gc_guard(ctx);
         gc_vi_note(ctx);
+#if GC_SAVE_STATES
+        gc_state_beat(ctx, os_context);
+#endif
         /* Games may stop reading pads while loading or while waiting for
          * a port to appear. Keep USB discovery and its trace moving then. */
         if (ctx->gcad) gc_gcad_poll(ctx, (struct gc_gcad*)(uintptr_t)ctx->gcad);
@@ -3058,6 +3070,9 @@ void gc_io_worker(struct gc_rt_context* ctx) {
             gc_bba_trace_beat(ctx);
 #endif
             gc_trace(ctx, GC_TRACE_BEAT);
+#if GC_SAVE_STATES
+            gc_state_write_log(ctx);
+#endif
         } else if (ctx->io_job == GC_IO_TRACE) {
             const uint32_t where = ctx->io_trace_where;
             ctx->io_trace_where = 0;
@@ -3398,6 +3413,9 @@ static void gc_leave_finish(struct gc_rt_context* ctx, int storage_ready) {
     /* A Wii Remote's motor would otherwise run on until its link drops. */
     if (ctx->bt) gc_bt_stop_rumble(ctx, (struct gc_bt*)(uintptr_t)ctx->bt);
     msr = gc_irq_off();  /* the game stops here: IOS takes the console over */
+#if GC_SAVE_STATES
+    if (storage_ready) gc_state_log_leave(ctx);
+#endif
     gc_crash_frame(ctx, 0, 1);
     gc_vi_hand_over(ctx, game_vi);
     result = gc_leave_launch(ctx);
@@ -4029,6 +4047,7 @@ static void gc_forget_game(struct gc_rt_context* ctx, int restart) {
         card->tc_callback = 0;
         card->exi_pending = 0;
         card->alarm_set = 0;
+        card->ext_callback = 0;
     }
     /* The restarted game has not asked for rumble yet: the first pad read
      * after the restart switches a rumbling Wii Remote's motor off, instead
@@ -4771,6 +4790,10 @@ int gc_net_periodic_push_allowed(struct gc_rt_context* ctx) {
 }
 #endif /* GC_NETPLAY */
 
+#if GC_SAVE_STATES
+#include "gc_state_game.h"
+#endif
+
 uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t result) {
     const uint32_t n = ctx->pad_reads++;
     const uint32_t previous_native = ctx->native_ports;
@@ -4789,7 +4812,6 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
     if (status != 0)
         ctx->pad_idle = gc_ports_idle_update((const uint8_t*)(uintptr_t)status, native, ctx->pad_transfer_reads);
     gc_guard(ctx);  /* once a frame: IOS rewrites its counter there all the time */
-    gc_stream_fetch(ctx);  /* the music ring's top-up, once a frame */
     /* The adapter's controllers first: they take their ports before the
      * Wii Remotes fill what is left (gc_gcad.h). */
     if (ctx->gcad && status != 0) {
@@ -4878,6 +4900,14 @@ uint32_t gc_on_pad_read(struct gc_rt_context* ctx, uint32_t status, uint32_t res
         if (status != 0) gc_leave_check(ctx, (const uint8_t*)(uintptr_t)status);
     }
     gc_reset_check(ctx, n);
+#if GC_SAVE_STATES
+    /* Last of the player's combos: after a load the rest of this call runs
+     * as the one that saved the state. */
+    gc_state_check_pads(ctx, (uint8_t*)(uintptr_t)status, n);
+#endif
+    /* The music ring's top-up, once a frame. After the save states' look:
+     * they wait for the SD card, and it keeps the card busy for a while. */
+    gc_stream_fetch(ctx);
     /* The test of a disc change, with no game that asks for one: the
      * motor stopped as DVDLowStopMotor would stop it, disc 2 going in two
      * seconds later and disc 1 again after the second stop. */

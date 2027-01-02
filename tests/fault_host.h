@@ -16,6 +16,13 @@ static const char* disc_header(void) { return "SIIE8P\0\1"; }
 static uint32_t host_ticks, host_context, host_interrupts = 1;
 static uint32_t rt_ticks(void) { return host_ticks; }
 static uint32_t current_context(void) { return host_context; }
+static uint32_t host_head, host_image;
+static uint32_t first_thread(void) { return host_head; }
+static uint32_t picture(void) { return host_image; }
+#define SDK(type, field) model_##field
+static int model_open_async(uint32_t path, int mode, uint32_t callback, void* context);
+static int model_write_async(int fd, void* data, int bytes, uint32_t callback, void* context);
+static int model_close_async(int fd, uint32_t callback, void* context);
 static uint32_t host_fp_owner;
 static uint32_t fp_owner(void) { return host_fp_owner; }
 static void store_live_fp(uint32_t* values) {

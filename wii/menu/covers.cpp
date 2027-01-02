@@ -497,7 +497,9 @@ void ForgetCoverMiss(const std::string& game_id) {
         ForgetEmulatorCoverMiss(emulator_banner_key(game_id));
     }
     if (emulator_banner_id(game_id)) ForgetEmulatorCoverMiss(game_id);
-    if (ValidId(game_id)) std::remove(MissPath(game_id).c_str());
+    if (!ValidId(game_id)) return;
+    const std::string path = MissPath(game_id);
+    if (ArtFileThere(path)) std::remove(path.c_str());
 }
 
 bool CoverWanted(const std::string& game_id) {

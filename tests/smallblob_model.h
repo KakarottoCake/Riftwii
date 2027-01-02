@@ -33,10 +33,11 @@ struct freeze_model_script {
     uint32_t done, stopped, update, released, now;
     uint32_t own_read; /* made by the game thread itself */
     uint32_t owns_fp;
+    uint32_t picture, cycle, failure;
 };
 struct freeze_model_trace {
     uint32_t requests, step, interrupts;
-    uint32_t record[128];
+    uint32_t record[472];
 };
 struct stub_model_script {
     uint32_t count, accept, timeout_at, stale;

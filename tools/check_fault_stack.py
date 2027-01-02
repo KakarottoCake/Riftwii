@@ -24,10 +24,24 @@ def check_stack(elf, objdump, header):
 
     # Unlike the pad hooks, the recorder requires exact frame names and sizes.
     calls, _, register_exits = read_code(elf, objdump, strict=True)
-    for name in register_exits.intersection(frames):
+    # GCC omits the clone number in the stack report. Accept only
+    # a single linked clone for the reported name.
+    for name in list(frames):
+        if name.endswith(".constprop") and name not in calls:
+            clones = [symbol for symbol in calls if re.fullmatch(re.escape(name) + r"\.\d+", symbol)]
+            if len(clones) == 1:
+                frames[clones[0]] = frames.pop(name)
+
+    # The live watch runs on the game's stack. Its only external calls
+    # are the game's async open, write and close. Never allow those on
+    # the exception recorder's private stack, even through a helper.
+    sdk = {"fault_on_clock", "fault_complete"}
+    for name in register_exits.intersection(frames) - sdk:
         raise ValueError(f"Indirect call needs a stack bound: {name}")
 
     def maximum(name, ancestors=()):
+        if ancestors and name in sdk:
+            raise ValueError(f"Unexpected SDK call from {ancestors}")
         if name in ancestors:
             raise ValueError(f"Recursive call path: {ancestors + (name,)}")
         if name not in frames:
@@ -47,10 +61,12 @@ def check_stack(elf, objdump, header):
         raise ValueError(f"Crash stack margin is only {margin} bytes; at least 128 are required")
     bca_used, _ = maximum("fault_on_ioctl")
     clock_used, _ = maximum("fault_on_clock")
+    callback, _ = maximum("fault_complete")
+    print(f"Watch callback before SDK calls: {callback} bytes")
     print(f"Crash stack: {used} C bytes + {linkage} linkage + {margin} margin = {stack_bytes}")
     print("Longest path: " + " -> ".join(path))
     print(f"BCA hook: {bca_used + 64} bytes on the game's stack, including its trampoline")
-    print(f"Freeze watch: {clock_used + 16} bytes on the game's stack, including its trampoline")
+    print(f"Freeze watch before SDK calls: {clock_used + 16} bytes on the game's stack, including its trampoline")
 
 
 def main():

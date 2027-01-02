@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 RiftWii contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "faulthook.hpp"
+#include "wiinethook.hpp"
 
 #include <gccore.h>
 
@@ -147,7 +148,7 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
     }
     const std::uint32_t blob_bytes = out.watches_freezes ? riftwii_fault_bin_size : h.size;
     out.code_bytes = align_up(blob_bytes);
-    out.state_bytes = align_up(sizeof(rt_fault_state));
+    out.state_bytes = align_up(sizeof(rt_fault_state) + (out.watches_freezes ? sizeof(rtfault_snapshot) : 0));
     const std::uint32_t read_arena2_end = *reinterpret_cast<volatile std::uint32_t*>(kMem2ArenaEndField);
     BlobStatePlacement state;
     if (!plan_hook_memory(arena1_hi, mem1_floor, arena2_lo, read_arena2_end, placement, out, state, why))
@@ -237,31 +238,50 @@ bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why) {
     return true;
 }
 
-bool install_freeze_watch(FaultHook& hook, std::uint32_t clock, std::uint32_t watch, CodeLedger& ledger,
-                          std::string& why) {
-    if (!hook.active || !hook.watches_freezes || clock == 0 || watch == 0) {
-        why = !hook.active || !hook.watches_freezes ? "the crash recorder isn't in the game"
-                                                    : "RiftPlay doesn't share the game's clock";
-        return false;
-    }
+std::uint32_t install_freeze_watch(FaultHook& hook, const WiinetHook& game, CodeLedger& ledger) {
+    auto clock = game.os_get_time;
+    const auto watch = game.freeze_watch;
+    if (!hook.active || !hook.watches_freezes || !watch || !game.watch_stats) return RTFAULT_NO_RECORDER;
+    if (!game.watch_open || !game.watch_write || !game.watch_close) return RTFAULT_NO_ASYNC;
     const rt_fault_header& h = header();
     const std::uint32_t context = hook.code_base + h.context_offset;
-    reinterpret_cast<rt_fault_context*>(context)->watch = watch;
+    auto* ctx = reinterpret_cast<rt_fault_context*>(context);
+    ctx->watch = watch;
+    ctx->stats = game.watch_stats;
+    ctx->open_async = game.watch_open;
+    ctx->write_async = game.watch_write;
+    ctx->close_async = game.watch_close;
     const std::uint32_t load[2] = {0x3C600000u | (context >> 16),       // lis r3
                                    0x60630000u | (context & 0xFFFFu)};  // ori r3, r3
     const auto& tail = *reinterpret_cast<const rt_fault_tail*>(riftwii_fault_bin + h.size);
-    store_words(hook.code_base + h.size + tail.context, load, 2);
+    const auto base = hook.code_base + h.size;
+    ctx->callback = base + tail.callback;
+    if (tail.callback != tail.path + 32u) return RTFAULT_NO_RECORDER;
+    ctx->ipc_log_read = game.ipc_log_read;
+    store_words(base + tail.context, load, 2);
     Site site{clock, h.size + tail.hook, h.size + tail.replay, h.size + tail.resume, "OSGetTime"};
     fill_replay(hook, site);
     sync_hook_code(hook.code_base, hook.code_bytes);
     unsigned veneers = 0;
-    if (!place_branch(hook, site, veneers, ledger)) {
-        why = "the game's clock could not be hooked";
-        return false;
+    std::uint32_t sources = place_branch(hook, site, veneers, ledger) ? RTFAULT_CLOCK : 0u;
+    const auto call = game.retrace_call;
+    const auto word = game.retrace_word;
+    if (call && *reinterpret_cast<volatile std::uint32_t*>(call) == word) {
+        std::uint32_t target, branch, resume;
+        if (is_plain_branch(word & ~1u, call, target) && encode_branch(call, base + tail.retrace, branch) &&
+            encode_branch(base + tail.wake, target, resume)) {
+            branch |= 1u;  // bl, keeping the original return address
+            if (ledger.add_hook(CodeOwner::Crashes, call, word, branch) >= 0) {
+                store_words(base + tail.wake, &resume, 1);
+                store_words(base + tail.wake + 4, load, 2);
+                sync_hook_code(hook.code_base, hook.code_bytes);
+                store_words(call, &branch, 1);
+                sync_hook_code(call & ~31u, 32);
+                sources |= RTFAULT_RETRACE;
+            }
+        }
     }
-    logf("Game crashes: a game that stands still in RiftPlay for %u seconds is saved too\n",
-         static_cast<unsigned>(RT_FAULT_FREEZE_SECONDS));
-    return true;
+    return sources ? sources : RTFAULT_NO_SOURCE;
 }
 
 }  // namespace riftwii::wii

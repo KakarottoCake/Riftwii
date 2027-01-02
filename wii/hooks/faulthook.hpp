@@ -16,8 +16,8 @@
 // game crashed to the NAND (/shared2/riftwii/crash.bin); the menu makes
 // sd:/riftwii/gamecrash.txt of it at its next start and offers to send a
 // report (wii/online/reportsend.hpp). A game that freezes without an exception
-// leaves nothing, except in RiftPlay with `watch_freezes`: once the game has
-// stood still for 30 seconds, where it stands is saved the same way.
+// can leave a separate RiftPlay snapshot in watch.bin. It uses the
+// game's background file calls so that a slow game can keep running.
 //
 // With `answer_bca` it also answers the game's BCA read as a retail disc
 // does (runtime/fault/fault_hook.h), for images that have none, when the
@@ -26,10 +26,12 @@
 // logs switched off, on an image that needs the answer (#496).
 //
 // The blob goes below the MEM1 arena's top, under the other blobs; its
-// state (the record, an IPC request and its own 4 KB stack) at the bottom
+// state (records, an IPC request and a private crash stack) at the bottom
 // of the MEM2 arena, above theirs. Anything in the way turns it off with
 // a reason for the log, never fails the launch.
 namespace riftwii::wii {
+
+struct WiinetHook;
 
 struct FaultHook {
     bool active = false;
@@ -62,9 +64,7 @@ bool plan_fault_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32_
 // After the patches, the cheats and the other blobs' hooks.
 bool install_fault_hook(FaultHook& hook, CodeLedger& ledger, std::string& why);
 
-// After RiftPlay's own hooks, which it goes in front of: `clock` is the
-// game's OSGetTime, `watch` RiftPlay's state (WiinetHook::freeze_watch).
-bool install_freeze_watch(FaultHook& hook, std::uint32_t clock, std::uint32_t watch, CodeLedger& ledger,
-                          std::string& why);
+// After RiftPlay's own hooks. Returns the installed sources or why neither went in.
+std::uint32_t install_freeze_watch(FaultHook& hook, const WiinetHook& game, CodeLedger& ledger);
 
 }  // namespace riftwii::wii

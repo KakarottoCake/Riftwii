@@ -20,6 +20,8 @@ struct WiinetGameSymbols {
     std::uint32_t ipc_log_read = 0;        // where the IPC library's call log gets the time back, 0: no log
     std::uint32_t retrace_count_addr = 0;
     std::uint32_t retrace_queue_addr = 0;  // the thread queue VIWaitForRetrace sleeps on
+    std::uint32_t retrace_call = 0;  // call that wakes the queue after storing the count
+    std::uint32_t retrace_word = 0;
     std::uint32_t os_sleep_thread = 0;     // set with the two above
     std::uint32_t draw_queue_addr = 0;     // the thread queue GXDrawDone sleeps on, 0 when not found
     std::uint32_t rng_seed = 0;            // the random numbers the consoles compare, 0: none found
@@ -208,6 +210,17 @@ constexpr std::uint32_t kNewSpareWords[4] = {
     0x9003036Cu,  // stw r0, 876(r3)
 };
 std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
+
+// Poserobics takes -1 to mean that the music position is unknown. If
+// playback has ended it skips the getter and releases an empty handle.
+// Check both functions, including the padding used by the replacement.
+std::uint32_t find_sequence_position(const std::vector<CodeRange>& text);
+constexpr std::uint32_t kSequenceDetachOffset = 0x300;
+struct SequencePatch {
+    std::uint32_t position[8];
+    std::uint32_t detach[16];
+};
+SequencePatch sequence_patch(std::uint32_t position);
 
 // Mario Strikers Charged's wait for the graphics chip to finish a frame. It
 // asks the clock (os_get_tick) over and over, and after a second takes the

@@ -21,6 +21,38 @@
 
 namespace {
 
+// A page with a permanently ready worker pays the five-second wait
+// once. A different address on each page can pay it on every update.
+void test_background_pages() {
+    auto st = std::make_unique<rt_wnet_state>();
+    st->main_thread = 100;
+    const auto waits = [&](unsigned address) {
+        if (!wnet_thread_needs_wait(st.get(), address, 1, 0)) return 0;
+        assert(wnet_thread_needs_wait(st.get(), address, 1, 1));
+        return 5;
+    };
+    assert(waits(100) == 0);
+    assert(waits(1) == 5 && waits(1) == 0);
+    assert(waits(2) == 5 && waits(2) == 0);
+    // Each was seen asleep before its next turn.
+    for (unsigned page = 0; page < 6; ++page) {
+        const auto worker = 1 + page % 2;
+        assert(!wnet_thread_needs_wait(st.get(), worker, 0, 0));
+        assert(waits(worker) == 5);
+    }
+    assert(waits(3) == 5 && waits(4) == 5);
+    // Missing from the list is different from being seen asleep.
+    assert(waits(5) == 5 && waits(5) == 5);
+    assert(!wnet_thread_needs_wait(st.get(), 3, 0, 0));
+    assert(waits(5) == 5 && waits(5) == 0);
+    // The host has one finished read and waits for the guest's count.
+    // A worker waiting for that callback can still be ready throughout.
+    st->di_slots[0].state = 2;
+    assert(wnet_agreed_reads(1, 0) == 0 && wnet_reads_out(st->di_slots, 1u << 1) == 0);
+    assert(waits(6) == 5);
+    assert(wnet_agreed_reads(1, 1) == 1 && wnet_reads_out(st->di_slots, 1u << 2) == 1);
+}
+
 // The first console to see a split tells the others to stop, before they
 // have made that check themselves.
 void test_check_after_stop() {
@@ -473,6 +505,39 @@ void test_find_hung_chip_check() {
     assert(riftwii::find_hung_chip_check(text) == 0u);
 }
 
+void test_find_sequence_position() {
+    static_assert(riftwii::kWiinetSetupVersion == 21);
+    const uint32_t words[] = {0x88030085u, 0x2C000000u, 0x4082000Cu, 0x38600000u,
+                              0x4E800020u, 0x80630270u, 0x4E800020u, 0};
+    const uint32_t detach[] = {0x80830000u, 0x2C040000u, 0x41820018u, 0x80040274u,
+                               0x7C001840u, 0x4082000Cu, 0x38000000u, 0x90040274u,
+                               0x80030000u, 0x2C000000u, 0x4D820020u, 0x38000000u,
+                               0x90030000u, 0x4E800020u, 0, 0};
+    constexpr uint32_t base = 0x80108320u;
+    std::vector<uint8_t> code(0x400, 0);
+    const std::vector<riftwii::CodeRange> text = {{base, code.data(), code.size()}};
+    assert(riftwii::find_sequence_position(text) == 0);
+    put_words(code.data(), words);
+    assert(riftwii::find_sequence_position(text) == 0);
+    put_words(code.data() + 0x300, detach);
+    assert(riftwii::find_sequence_position(text) == base);
+    code[3] = 0x89;
+    code[23] = 0x74;
+    assert(riftwii::find_sequence_position(text) == base);
+    code[0x30F] = 0x78;
+    assert(riftwii::find_sequence_position(text) == 0);
+    code[0x30F] = 0x74;
+    put_words(code.data() + 0x80, words);
+    assert(riftwii::find_sequence_position(text) == 0);
+    const auto patch = riftwii::sequence_patch(base);
+    assert(patch.position[0] == 0x3860FFFFu && patch.position[1] == 0x4E800020u);
+    assert(patch.position[6] == 0x3BE0FFFFu);
+    const uint32_t target = (patch.detach[12] << 16) | (patch.detach[13] & 0xFFFFu);
+    constexpr uint32_t return_address = 0x8033B390u;
+    assert((0x48000000u | ((target - return_address) & 0x03FFFFFFu)) == 0x4BDCCFA9u);
+    assert(riftwii::kSequenceDetachOffset + 60u + patch.detach[15] - 0x4C000000u == 8u);
+}
+
 // Wii Party's operator new, as in its US release, and what it becomes.
 void test_find_operator_new() {
     const uint32_t words[] = {0x9421FFD0u, 0x7C0802A6u, 0x2C030000u, 0x90010034u, 0x93E1002Cu, 0x7C3F0B78u, 0x93C10028u,
@@ -690,6 +755,28 @@ void test_draw_queue_finder() {
         put(wait + 16, 0x4182FFF0u);       // beq back
     };
     const std::vector<riftwii::CodeRange> text = {{kBase, code.data(), code.size()}};
+    const auto wake = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).retrace_call; };
+    put(0x600, 0x83ED0010u);
+    put(0x604, 0x386D0020u);
+    call(0x608, kSleep);
+    put(0x60C, 0x800D0010u);
+    put(0x610, 0x7C1F0040u);
+    put(0x614, 0x4182FFF0u);
+    put(0x700, 0x900D0010u);
+    // Mario Sports Mix's distance from the count to the wakeup.
+    put(0xB0C, 0x386D0020u);
+    call(0xB10, 0xF00);
+    assert(wake() == kBase + 0xB10);
+    put(0xB00, 0x4E800020u);  // another function
+    assert(wake() == 0);
+    put(0xB00, 0);
+    put(0xB14, 0x386D0020u);
+    call(0xB18, 0xF00);
+    assert(wake() == 0);
+    put(0xB14, 0);
+    assert(wake() == kBase + 0xB10);
+    put(0x700, 0x900D0014u);
+    assert(wake() == 0);
     const auto queue = [&]() { return riftwii::find_wiinet_game_symbols(text, text, kBase).draw_queue_addr; };
     assert(queue() == 0u);
     draw_done(0x200, 0x200 + 0x6C, 0x09B8u, 0x2C000000u);  // cmpwi
@@ -1663,6 +1750,31 @@ void test_unified_samples() {
         assert(wnet_be16(sample + 4) == 208 && wnet_be16(sample + 6) == 104);
         if (bytes == 66) assert(sample[54] == 0);
     }
+    // Behind a Motion Plus: the Nunchuk's part is there and marked as such
+    // (Wii Sports Resort's archery skips a reading that isn't).
+    uint8_t motion[64];
+    seat.dev_type = 6;
+    seat.fs_acc_y = -32;
+    seat.stick_x = 127;
+    wnet_unified_sample(motion, sizeof(motion), &seat);
+    assert(motion[40] == 6 && motion[41] == 0 && motion[62] == WNET_FORMAT_MOTION && motion[63] == 0);
+    assert((motion[54] & 0x41) == 0x41 && wnet_be16(motion + 46) == 104 && motion[48] == 71);
+    seat.dev_type = 7;
+    seat.cl_hold = 0x4321;
+    wnet_unified_sample(motion, sizeof(motion), &seat);
+    assert(motion[40] == 7 && motion[62] == WNET_FORMAT_MOTION && wnet_be16(motion + 42) == 0x4321);
+    assert((motion[54] & 0x41) == 0x41);
+    // The older, 56-byte report has its format where the mark would go.
+    for (uint8_t device : {uint8_t{6}, uint8_t{7}}) {
+        seat.dev_type = device;
+        wnet_unified_sample(motion, 56, &seat);
+        assert(motion[40] == device && motion[54] == WNET_FORMAT_MOTION && motion[55] == 0);
+    }
+    seat.dev_type = 5;  // nothing behind it
+    wnet_unified_sample(motion, sizeof(motion), &seat);
+    assert(motion[40] == 5 && motion[62] == WNET_FORMAT_MOTION && wnet_be16(motion + 42) == 0 && motion[54] == 0);
+    seat.dev_type = WNET_DEV_CORE;
+
     // Every sample the game asks for is set, and nothing behind them.
     uint8_t samples[3 * 66 + 1];
     std::memset(samples, 0xff, sizeof(samples));
@@ -2162,7 +2274,11 @@ void test_motion_readings() {
 // A punch with the Nunchuk alone (Wii Sports boxing): its movement reaches
 // every console's game in each reading, with its peak, while the Remote lies
 // still. Before, the packets left it out and that hand never moved.
-void test_nunchuk_motion(uint32_t size) {
+// The same with a Motion Plus between the two (Wii Sports Resort's archery),
+// which WPAD reports as devices of its own: the bow hardly drew.
+void test_nunchuk_motion(uint32_t size, bool with_motion_plus) {
+    const uint8_t nunchuk = with_motion_plus ? 6u : WNET_DEV_FREESTYLE;
+    const uint8_t alone = with_motion_plus ? 5u : WNET_DEV_CORE;
     const uint32_t ex = size == 192u ? 16u : 0u;  // where that library keeps an extension's part
     const auto put = [&](uint8_t* statuses, uint32_t at, uint8_t device, float x, float y, float z) {
         uint8_t* const status = statuses + at * size;
@@ -2186,7 +2302,7 @@ void test_nunchuk_motion(uint32_t size) {
     wnet_sync_init(&host, &map_host, 2, 1, WNET_FLAG_LOW_BW);
     wnet_sync_init(&guest, &map_guest, 2, 1, WNET_FLAG_LOW_BW);
     struct wnet_seat_input inputs[WNET_MAX_SEATS] = {};
-    uint8_t packet[WNET_MAX_PACKET_BYTES], asked[4 * 192];
+    uint8_t packet[WNET_MAX_PACKET_BYTES], asked[4 * 240];
     struct wnet_rx_info info;
     // What the guest's game gets is what the host's own game gets.
     const auto share = [&](uint32_t frame, const struct wnet_seat_input& input) {
@@ -2207,23 +2323,23 @@ void test_nunchuk_motion(uint32_t size) {
         return bytes;
     };
 
-    for (uint32_t at = 0; at < 4; ++at) put(asked, at, WNET_DEV_FREESTYLE, 0.0f, -1.0f, 0.0f);
-    const struct wnet_seat_input rest = read(asked, WNET_DEV_FREESTYLE);
+    for (uint32_t at = 0; at < 4; ++at) put(asked, at, nunchuk, 0.0f, -1.0f, 0.0f);
+    const struct wnet_seat_input rest = read(asked, nunchuk);
     assert(!rest.moving && rest.fs_acc_x == 0 && rest.fs_acc_y == -32 && rest.fs_acc_z == 0);
     share(2, rest);
     const size_t still_bytes = share(3, rest);
 
     // The peak is the third of four readings: the stronger of the two oldest.
-    put(asked, 0, WNET_DEV_FREESTYLE, 0.5f, -1.0f, 0.25f);
-    put(asked, 1, WNET_DEV_FREESTYLE, 1.0f, -1.0f, 1.0f);
-    put(asked, 2, WNET_DEV_FREESTYLE, 2.0f, -1.0f, 2.0f);
-    put(asked, 3, WNET_DEV_FREESTYLE, 0.25f, -1.0f, 0.5f);
-    const struct wnet_seat_input punch = read(asked, WNET_DEV_FREESTYLE);
+    put(asked, 0, nunchuk, 0.5f, -1.0f, 0.25f);
+    put(asked, 1, nunchuk, 1.0f, -1.0f, 1.0f);
+    put(asked, 2, nunchuk, 2.0f, -1.0f, 2.0f);
+    put(asked, 3, nunchuk, 0.25f, -1.0f, 0.5f);
+    const struct wnet_seat_input punch = read(asked, nunchuk);
     assert(punch.moving && punch.acc_y == -32);
     share(4, punch);
     assert(share(5, punch) == still_bytes + 1u + sizeof(punch.older));
 
-    uint8_t out[WNET_KPAD_READINGS * 192];
+    uint8_t out[WNET_KPAD_READINGS * 240];
     int32_t err = -9;
     const auto field = [&](uint32_t at, uint32_t offset) {
         return bits_float(wnet_be32(out + at * size + ex + WNET_KPAD_FS_ACC_X + offset));
@@ -2243,13 +2359,13 @@ void test_nunchuk_motion(uint32_t size) {
     }
 
     // Unplugged: nothing of it stays behind on either console.
-    for (uint32_t at = 0; at < 4; ++at) put(asked, at, WNET_DEV_CORE, 2.0f, -1.0f, 2.0f);
-    const struct wnet_seat_input bare = read(asked, WNET_DEV_CORE);
+    for (uint32_t at = 0; at < 4; ++at) put(asked, at, alone, 2.0f, -1.0f, 2.0f);
+    const struct wnet_seat_input bare = read(asked, alone);
     assert(!bare.moving && bare.fs_acc_x == 0 && bare.fs_acc_y == 0 && bare.fs_acc_z == 0);
     share(6, bare);
     // Plugged in again, held at an angle: no speed from a hand that wasn't there.
-    for (uint32_t at = 0; at < 4; ++at) put(asked, at, WNET_DEV_FREESTYLE, 1.0f, 0.0f, 0.0f);
-    const struct wnet_seat_input back = read(asked, WNET_DEV_FREESTYLE);
+    for (uint32_t at = 0; at < 4; ++at) put(asked, at, nunchuk, 1.0f, 0.0f, 0.0f);
+    const struct wnet_seat_input back = read(asked, nunchuk);
     share(7, back);
     assert(wnet_input_to_kpads(&back, &bare, out, size, 1u, 1u, &err) == 1);
     assert(field(0, 0) == 1.0f && field(0, 12) == 1.0f && field(0, 16) == 0.0f);
@@ -2268,10 +2384,56 @@ void test_nunchuk_motion(uint32_t size) {
     const uint8_t* const last = four + 3u * size + ex + WNET_KPAD_FS_ACC_X;
     assert(bits_float(wnet_be32(last)) == 1.0f && bits_float(wnet_be32(last + 16)) == 0.0f);
     assert(wnet_input_to_kpads(&punch, &bare, four, size, 16u, 3u, &err) == 3);
+    if (with_motion_plus) return;  // unread for a moment, it is a bare one (test_busy_remote)
     // A Remote that can't be read for a moment: its Nunchuk rests.
     struct wnet_seat_input waiting;
     wnet_rest_pose(&waiting, &back);
     assert(waiting.dev_type == WNET_DEV_FREESTYLE && waiting.fs_acc_x == 0 && waiting.fs_acc_y == -32);
+}
+
+// The sticks and buttons behind a Motion Plus reach the other console's game
+// too, and each still has the device its own console reports.
+void test_sticks_behind_motion_plus() {
+    struct wnet_seat_map map_host, map_guest;
+    assert(wnet_seat_map_init(&map_host, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&map_guest, WNET_ROLE_GUEST, 2, 1, 1));
+    struct wnet_sync host, guest;
+    wnet_sync_init(&host, &map_host, 2, 1, WNET_FLAG_LOW_BW);
+    wnet_sync_init(&guest, &map_guest, 2, 1, WNET_FLAG_LOW_BW);
+    const auto share = [&](uint32_t frame, uint8_t device, const uint8_t* status, uint32_t bytes, uint8_t* out) {
+        struct wnet_seat_input inputs[WNET_MAX_SEATS] = {};
+        wnet_kpad_to_input(status, bytes, 1, 0, device, nullptr, &inputs[0]);
+        assert(wnet_sync_record_local(&host, frame, inputs, 0));
+        assert(wnet_sync_record_local(&guest, frame, inputs, 0));
+        uint8_t packet[WNET_MAX_PACKET_BYTES];
+        struct wnet_rx_info info;
+        const size_t sent = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+        assert(sent && wnet_decode_packet(&guest, packet, sent, &info));
+        const struct wnet_frame_slot* const slot = wnet_sync_get_slot(&guest, frame);
+        assert(slot && std::memcmp(&slot->seats[0], &inputs[0], sizeof(inputs[0])) == 0);
+        int32_t err = -9;
+        assert(wnet_input_to_kpad(&slot->seats[0], nullptr, out, bytes, &err) == 1 && err == 0);
+        assert(out[WNET_KPAD_DEV_TYPE] == device && out[WNET_KPAD_DATA_FORMAT] == WNET_FORMAT_MOTION);
+    };
+    uint8_t status[240] = {}, out[240];
+    status[WNET_KPAD_DEV_TYPE] = 6;
+    wnet_put_be32(status + WNET_KPAD_ACC_Y, float_bits(-1.0f));
+    wnet_put_be32(status + WNET_KPAD_FS_STICK_X, float_bits(1.0f));
+    wnet_put_be32(status + WNET_KPAD_FS_STICK_Y, float_bits(-0.5f));
+    share(2, 6, status, sizeof(status), out);
+    assert(bits_float(wnet_be32(out + WNET_KPAD_FS_STICK_X)) > 0.98f);
+    assert(std::fabs(bits_float(wnet_be32(out + WNET_KPAD_FS_STICK_Y)) + 0.5f) < 0.01f);
+
+    std::memset(status, 0, sizeof(status));
+    status[WNET_KPAD_DEV_TYPE] = 7;
+    wnet_put_be32(status + WNET_KPAD_ACC_Y, float_bits(-1.0f));
+    wnet_put_be32(status + WNET_KPAD_CL_HOLD, 0x0010u);
+    wnet_put_be32(status + WNET_KPAD_CL_AXES, float_bits(-1.0f));
+    wnet_put_be32(status + WNET_KPAD_CL_AXES + 16u, float_bits(1.0f));
+    share(3, 7, status, sizeof(status), out);
+    assert(wnet_be32(out + WNET_KPAD_CL_HOLD) == 0x0010u);
+    assert(bits_float(wnet_be32(out + WNET_KPAD_CL_AXES)) < -0.98f);
+    assert(bits_float(wnet_be32(out + WNET_KPAD_CL_AXES + 16u)) > 0.98f);
 }
 
 // How slow a connection can be before the game slows down, in updates to a
@@ -2366,6 +2528,35 @@ void test_full_packets() {
             assert(std::memcmp(&hs->seats[seat], &gs->seats[seat], sizeof(wnet_seat_input)) == 0);
         }
     }
+}
+
+// The host is inside one long wait. It can repeat the last input but
+// cannot supply the next update until it gets out of the wait.
+void test_guest_during_host_wait() {
+    wnet_seat_map host_map{}, guest_map{};
+    assert(wnet_seat_map_init(&host_map, WNET_ROLE_HOST, 2, 1, 0));
+    assert(wnet_seat_map_init(&guest_map, WNET_ROLE_GUEST, 2, 1, 1));
+    wnet_sync host{}, guest{};
+    wnet_sync_init(&host, &host_map, 7, 1, 0);
+    wnet_sync_init(&guest, &guest_map, 7, 1, 0);
+    wnet_seat_input input[WNET_MAX_SEATS]{};
+    input[0].dev_type = WNET_DEV_CORE;
+    assert(wnet_sync_record_local(&host, 7, input, 0));
+    assert(wnet_sync_record_local(&guest, 7, input, 1));
+    assert(wnet_sync_record_local(&guest, 8, input, 1));
+    uint8_t packet[WNET_MAX_PACKET_BYTES];
+    const auto bytes = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+    wnet_rx_info rx{};
+    assert(bytes && wnet_decode_packet(&guest, packet, bytes, &rx));
+    assert(wnet_sync_frame_ready(&guest, 7));
+    for (unsigned refresh = 0; refresh < 15 * 60; refresh += 4) {
+        wnet_decode_packet(&guest, packet, bytes, &rx);
+        assert(!wnet_sync_frame_ready(&guest, 8));
+    }
+    assert(wnet_sync_record_local(&host, 8, input, 1));
+    const auto resumed = wnet_encode_packet(&host, packet, sizeof(packet), nullptr, 0);
+    assert(resumed && wnet_decode_packet(&guest, packet, resumed, &rx));
+    assert(wnet_sync_frame_ready(&guest, 8));
 }
 
 // A packet that arrives over a second late, after 64 newer frames: its
@@ -3588,6 +3779,7 @@ void test_speaker_answers() {
 
 int main() {
     test_update_history();
+    test_background_pages();
     test_check_after_stop();
     test_failed_read();
     test_extra_read();
@@ -3609,6 +3801,7 @@ int main() {
     test_find_controller_start_wait();
     test_find_draw_wait();
     test_find_hung_chip_check();
+    test_find_sequence_position();
     test_find_operator_new();
     test_find_tune_gone();
     test_find_read_status();
@@ -3634,9 +3827,12 @@ int main() {
     test_sleeps_for_read();
     test_draw_queue_finder();
     test_motion_readings();
-    for (const uint32_t status_bytes : {132u, 176u, 192u}) test_nunchuk_motion(status_bytes);
+    for (const uint32_t status_bytes : {132u, 176u, 192u}) test_nunchuk_motion(status_bytes, false);
+    for (const uint32_t status_bytes : {176u, 192u, 240u}) test_nunchuk_motion(status_bytes, true);
+    test_sticks_behind_motion_plus();
     test_updates_in_a_packet();
     test_full_packets();
+    test_guest_during_host_wait();
     test_late_packet();
     test_finder_patterns();
     test_async_end_finder();

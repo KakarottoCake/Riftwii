@@ -47,6 +47,9 @@ void test_protected() {
     EXPECT_TRUE(game_leaves_timer_unset("SUPE01"));
     EXPECT_TRUE(game_leaves_timer_unset("SUPP01"));
     EXPECT_FALSE(game_leaves_timer_unset("SUKE01"));
+    EXPECT_TRUE(game_sets_a_beat_by_music("SUPE01"));
+    EXPECT_TRUE(game_sets_a_beat_by_music("SUPP01"));
+    EXPECT_FALSE(game_sets_a_beat_by_music("SUKE01"));
     EXPECT_TRUE(game_resets_a_hung_chip("SIIP8P"));
     EXPECT_FALSE(game_resets_a_hung_chip("ROLE8P"));
     EXPECT_TRUE(game_records_freezes("SIIE8P"));
@@ -62,6 +65,11 @@ void test_protected() {
     EXPECT_FALSE(game_loads_until_remote_connects("SC8E01"));
     EXPECT_TRUE(game_loads_in_small_reads("SF8P01"));
     EXPECT_FALSE(game_loads_in_small_reads("SC8E01"));
+    EXPECT_FALSE(game_waits_for_background_threads("RMKE01"));
+    EXPECT_TRUE(game_waits_for_background_threads("RMKP01"));
+    EXPECT_TRUE(game_waits_for_background_threads("RMK"));
+    EXPECT_TRUE(game_waits_for_background_threads("SIIE8P"));
+    EXPECT_TRUE(game_waits_for_background_threads("RZTE01"));
     EXPECT_TRUE(game_clears_mem1_top("RB4P08"));
     EXPECT_FALSE(game_clears_mem1_top("RMCE01"));
     EXPECT_FALSE(game_clears_mem1_top("RLGE64"));  // The Complete Saga plays with the adapter on
@@ -75,6 +83,10 @@ void test_protected() {
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDE01"));
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDP01"));
     EXPECT_TRUE(game_keeps_mem2_bottom("RZDJ01"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFYPAF"));  // Family Party: 90 Great Games Party Pack
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFYEG9"));
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFKPAF"));  // Family Party: Fitness Fun
+    EXPECT_TRUE(game_keeps_mem2_bottom("SFKEG9"));
     EXPECT_FALSE(game_clears_mem1_top("RZDE01"));
     EXPECT_FALSE(game_keeps_mem2_bottom("RB4E08"));
     EXPECT_FALSE(game_keeps_mem2_bottom("GZ2E01"));  // the GameCube version

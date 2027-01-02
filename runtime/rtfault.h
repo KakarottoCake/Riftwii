@@ -57,6 +57,20 @@ extern "C" {
 #define RTFAULT_FP_VALUES 15u
 #define RTFAULT_FP_OWNER 23u
 
+/* A crash's own words in `reserved`: the start of memory, where the SDK
+ * keeps the disc's header (0x00), the current context (0xD4) and the
+ * current thread (0xE4), and where a write through an empty physical
+ * address lands. Mario Kart Wii crashed with both gone, and the record
+ * could not say what had been written there. Older records have no marker. */
+#define RTFAULT_LOW_MARK 0u
+#define RTFAULT_LOW_MAGIC 0x4C4F574Du /* "LOWM" */
+#define RTFAULT_LOW_HEAD 1u           /* 0x80000000 on */
+#define RTFAULT_LOW_HEAD_WORDS 16u
+#define RTFAULT_LOW_SYSTEM 17u        /* 0x800000C0 on, into the first exception handler */
+#define RTFAULT_LOW_SYSTEM_WORDS 22u
+#define RTFAULT_LOW_SYSTEM_OFFSET 0xC0u
+#define RTFAULT_LOW_THREAD_OFFSET 0xE4u
+
 /* OSContext word offsets. */
 #define RTFAULT_CTX_CR 0x20u
 #define RTFAULT_CTX_LR 0x21u
@@ -87,6 +101,30 @@ struct rtfault_record {
     uint32_t code[RTFAULT_CODE_WORDS];
     char riftwii[RTFAULT_VERSION_BYTES];
     uint32_t reserved[(RTFAULT_RECORD_BYTES - 352u) / 4u];
+};
+
+/* A live snapshot has its own file and DMA buffer. An exception can
+ * still be recorded while IOS owns this one. */
+#define RTFAULT_WATCH_PATH "/shared2/riftwii/watch.bin"
+#define RTFAULT_WATCH_MARK 0x57415443u
+#define RTFAULT_CLOCK 1u
+#define RTFAULT_RETRACE 2u
+#define RTFAULT_NO_RECORDER 4u
+#define RTFAULT_NO_ASYNC 8u
+#define RTFAULT_NO_SOURCE 16u
+#define RTFAULT_THREADS 64u
+#define RTFAULT_PICTURE 1u
+#define RTFAULT_STALL 2u
+struct rtfault_thread {
+    uint32_t address, state, priority, pc, lr;
+};
+struct rtfault_snapshot {
+    struct rtfault_record record;
+    uint32_t kind, picture, context, caller, count;
+    uint32_t reason, stage, settled, refreshes, gave_up, priority, pc, lr;
+    uint32_t longest, elapsed, next;
+    uint8_t slots[32];
+    struct rtfault_thread threads[RTFAULT_THREADS];
 };
 
 /* Whether exception `exception` (with SRR1 `srr1`) is a crash worth

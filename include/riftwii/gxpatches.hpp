@@ -78,7 +78,7 @@ bool gx_kirby_game(const std::string& game_id);
 // loader puts below the FST is wiped, so RiftWii's blobs stay out.
 bool game_clears_mem1_top(const std::string& game_id);
 // Games that use the bottom of MEM2 themselves, whatever the MEM2 arena's
-// start says (Twilight Princess). Their code can stay in MEM1; all state
+// start says (Twilight Princess, two Family Party games). Their code can stay in MEM1; all state
 // and buffers in MEM2 must instead be reserved from its top.
 bool game_keeps_mem2_bottom(const std::string& game_id);
 // The end of that private memory, excluded from every top reservation.
@@ -100,11 +100,13 @@ bool game_shares_music_beat(const std::string& game_id);
 bool game_polls_one_remote(const std::string& game_id);
 bool game_times_its_draw_wait(const std::string& game_id);
 bool game_leaves_timer_unset(const std::string& game_id);
+bool game_sets_a_beat_by_music(const std::string& game_id);
 bool game_resets_a_hung_chip(const std::string& game_id);
 bool game_records_freezes(const std::string& game_id);
 bool game_polls_connected_remotes(const std::string& game_id);
 bool game_loads_until_remote_connects(const std::string& game_id);
 bool game_loads_in_small_reads(const std::string& game_id);
+bool game_waits_for_background_threads(const std::string& game_id);
 
 // GameCube games that write past ArenaHi into MEM1's top. The loader
 // raises ArenaLo and keeps its runtime below the game's arena instead.

@@ -44,6 +44,9 @@ static_assert(offsetof(rt_wnet_state, stopped) == watch_offset(RT_FAULT_WATCH_ST
                   offsetof(rt_wnet_state, cur_frame) == watch_offset(RT_FAULT_WATCH_UPDATE) &&
                   offsetof(rt_wnet_state, main_thread) == watch_offset(RT_FAULT_WATCH_THREAD) &&
                   offsetof(rt_wnet_state, released_tb) == watch_offset(RT_FAULT_WATCH_RELEASED) &&
+                  offsetof(rt_wnet_state, settle_started) == watch_offset(21) &&
+                  offsetof(rt_wnet_state, di_slots) == watch_offset(22) &&
+                  sizeof(rt_wnet_di_slot) == 32 && RT_WNET_DI_SLOTS == 32 &&
                   watch_offset(RTFAULT_FREEZE_WATCH_WORDS) <= sizeof(rt_wnet_state),
               "the freeze watch's words moved: fault_hook.h");
 static_assert(offsetof(rt_wnet_state, rx_buf) % 32 == 0 && offsetof(rt_wnet_state, sends) % 32 == 0 &&
@@ -160,8 +163,12 @@ struct SetupPacket {
 // every third update (Wii Sports Resort's basketball): a game that gets three
 // there would not start the same shot. 18 for a read that ends while the game
 // waits for the graphics chip or the next picture (Mario Super Sluggers): the
-// other version hands it back before the agreed update.
-constexpr std::uint8_t kSetupVersion = 18;
+// other version hands it back before the agreed update. 19 for a Nunchuk or
+// Classic Controller behind a Motion Plus (Wii Sports Resort's archery): the
+// other version leaves its sticks and movement out of the packets.
+// 20 for Poserobics in Wii Party. Older versions follow local music
+// playback and can draw random numbers on different updates.
+constexpr std::uint8_t kSetupVersion = kWiinetSetupVersion;
 // A console with another version called while this one was connecting.
 bool g_other_setup_version = false;
 
@@ -1282,7 +1289,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
         if (remote.echo_ts != session.stream_print) {
             wiinet_services->logf_fn("Wii netplay: the consoles differ in the music and movies they found, in sharing the "
                                      "buttons the game reads through WPADRead, in stopping its tunes at once, in "
-                                     "setting a timer the game leaves out or in its wait for the graphics chip.\n");
+                                     "setting a missing timer, in the beat in Poserobics or in the graphics wait.\n");
             return false;
         }
         return (remote.flags & kPolicyMask) == local_policy;
@@ -1519,7 +1526,7 @@ bool confirm_wiinet_policy(WiinetSession& session, std::uint8_t local_policy, st
 }
 
 // The instructions the changes at the controllers' start, in the movie player,
-// in the look at a stopped tune, where the game makes its objects, in the wait
+// in the sound and object code, in the beat in Poserobics, in the wait
 // for the graphics chip and in the check for a hung one replace, as one number
 // (FNV-1a). They are found before a pack's memory patches go in and replaced
 // after, so a patch in between shows.
@@ -1533,6 +1540,10 @@ static std::uint32_t words_to_replace(const WiinetHook& hook) {
     if (hook.operator_new != 0) {
         add(hook.operator_new + kNewGoesOnAt, 1);
         add(hook.operator_new + kNewSpareAt, std::size(kNewSpareWords));
+    }
+    if (hook.sequence_position != 0) {
+        add(hook.sequence_position, sizeof(SequencePatch::position) / 4);
+        add(hook.sequence_position + kSequenceDetachOffset, sizeof(SequencePatch::detach) / 4);
     }
     if (hook.hung_chip_check != 0) add(hook.hung_chip_check, 1);
     if (hook.draw_wait != 0) {
@@ -1757,6 +1768,16 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
                                      "sets can differ and split the game.\n");
     }
 
+    if (game_sets_a_beat_by_music(game_id)) {
+        out.sequence_position = find_sequence_position(text);
+        if (out.sequence_position != 0)
+            wiinet_services->logf_fn("Wii netplay: Poserobics counts updates for its beat (0x%08x).\n",
+                                     out.sequence_position);
+        else
+            wiinet_services->logf_fn("Wii netplay: the music code for Poserobics could not be identified. "
+                                     "Its beat still follows each console's music and the game can split.\n");
+    }
+
     // Mario Strikers Charged asks the clock until the graphics chip has drawn
     // the frame. A thousand reads make an update, so a console with a slower
     // frame made more of them. And when the other console was gone, the wait
@@ -1826,6 +1847,8 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
     // at different updates, so the room compares this change too.
     if (out.tune_gone.address != 0) out.stream_print = net_pack_hash_word(out.tune_gone.address, out.stream_print);
     if (out.operator_new != 0) out.stream_print = net_pack_hash_word(out.operator_new, out.stream_print);
+    if (out.sequence_position != 0)
+        out.stream_print = net_pack_hash_word(out.sequence_position, out.stream_print);
     if (out.hung_chip_check != 0) out.stream_print = net_pack_hash_word(out.hung_chip_check, out.stream_print);
     // So would one that makes updates while it waits for the graphics chip.
     if (out.draw_wait != 0) out.stream_print = net_pack_hash_word(out.draw_wait, out.stream_print);
@@ -1999,7 +2022,12 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
          static_cast<unsigned>(prepared->music_count));
     prepared->fixed_delay = session.fixed_delay;
     prepared->lead_goal = session.lead_goal;
-    prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
+    if (game_waits_for_background_threads(game_id)) {
+        prepared->poll_ioctlv = original.ioctlv ? original.ioctlv : api.sync[kIpcIoctlvCmd];
+    } else {
+        prepared->poll_ioctlv = 0;
+        wiinet_services->logf_fn("RiftPlay lets the game advance while its movie worker waits for space.\n");
+    }
     const auto open = original.open ? original.open : api.sync[kIpcOpen];
     const auto close = original.open ? original.close : api.sync[kIpcClose];
     const auto write = original.open ? original.write : api.sync[kIpcWrite];
@@ -2048,6 +2076,13 @@ bool plan_wiinet_hook(const DolHeader& dol, std::uint32_t arena1_hi, std::uint32
         prepared->sync.motion_local = motion->local;
     }
     riftwii::plugin::host().flush_range(prepared, out.state_bytes);
+    out.ipc_log_read = wsyms.ipc_log_read;
+    out.watch_stats = out.state_base + offsetof(rt_wnet_state, stats);
+    out.retrace_call = wsyms.retrace_call;
+    out.retrace_word = wsyms.retrace_word;
+    out.watch_open = original.watch_open ? original.watch_open : api.async[kIpcOpen];
+    out.watch_write = original.watch_write ? original.watch_write : api.async[kIpcWrite];
+    out.watch_close = original.watch_close ? original.watch_close : api.async[kIpcClose];
     out.freeze_watch = out.state_base + offsetof(rt_wnet_state, gate_started);
     out.active = true;
     const std::uint32_t mem1_bytes = out.veneer != 0 ? kWiinetVeneerCount * 16u : out.code_bytes;
@@ -2186,6 +2221,14 @@ bool install_wiinet_hook(WiinetHook& hook, CodeLedger& ledger, std::string& why)
         sync_code(spare, sizeof(kNewSpareWords));
         store_words(hook.operator_new + kNewGoesOnAt, &kNewGoesOnWord, 1);
         sync_code(hook.operator_new + kNewGoesOnAt, 4);
+    }
+    if (hook.sequence_position != 0 && !hook.sequence_left) {
+        const auto patch = sequence_patch(hook.sequence_position);
+        const auto detach = hook.sequence_position + kSequenceDetachOffset;
+        store_words(hook.sequence_position, patch.position, std::size(patch.position));
+        store_words(detach, patch.detach, std::size(patch.detach));
+        sync_code(hook.sequence_position, sizeof(patch.position));
+        sync_code(detach, sizeof(patch.detach));
     }
     if (hook.hung_chip_check != 0) {
         store_words(hook.hung_chip_check, &kChipNeverHung, 1);

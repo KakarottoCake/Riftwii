@@ -638,7 +638,7 @@ static void test_arenas_clear() {
 // Plan the complete stack with a runtime, an RVZ's buffers and a controller
 // stand-in. Every top allocation must survive the game's fixed MEM2 heap.
 static void test_private_mem2_bottom() {
-    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01"}) {
+    for (const char* id : {"RZDE01", "RZDP01", "RZDJ01", "SFYPAF", "SFKEG9"}) {
         EXPECT_TRUE(game_keeps_mem2_bottom(id));
         ResidentPlacement resident;
         std::string why;
@@ -693,6 +693,30 @@ static void test_private_mem2_bottom() {
         in.state_bytes = 0x20000;
         EXPECT_FALSE(lay_out_pad(in, pad, why));
     }
+}
+
+static void test_private_mem2_floor() {
+    const std::uint32_t live = 0x91C40000;
+    // Family Party on a tester's Wii (IOS249, base 56): 2 MiB above the loader.
+    EXPECT_EQ(private_mem2_floor(0x935E0000, 0x933E0000, live, 0), 0x933E0000u);
+    // An IOS that ends the game's MEM2 where the loader's ends.
+    EXPECT_EQ(private_mem2_floor(0x933E0000, 0x933E0000, live, 0), live);
+    // A loaded plugin, its start the loader's new end, above and below.
+    EXPECT_EQ(private_mem2_floor(0x935E0000, 0x93380000, live, 0x933E0000), 0x933E0000u);
+    EXPECT_EQ(private_mem2_floor(0x933E0000, 0x93380000, live, 0x933E0000), live);
+    // Never into the game's own part.
+    EXPECT_EQ(private_mem2_floor(0x933E0000, 0x933E0000, 0x90900000, 0), kGameMem2BottomEnd);
+    // The controllers' state below the plugin, with the loader's bound as
+    // padhook.cpp passes it.
+    PadLayoutInput in = disc(PadPlace::Mem1);
+    in.arena2_end = 0x93380000;
+    in.state_top_floor = live;
+    in.loader_mem2_lo = 0x90800000;
+    in.loader_mem2_hi = live;
+    PadLayout pad;
+    std::string why;
+    EXPECT_TRUE(lay_out_pad(in, pad, why));
+    EXPECT_TRUE(pad.state_base >= live && pad.state_base + in.state_bytes <= in.arena2_end);
 }
 
 static void test_mem2_top_blob_stack() {
@@ -772,6 +796,7 @@ int main() {
     test_vsd_top_limit();
     test_choose();
     test_private_mem2_bottom();
+    test_private_mem2_floor();
     test_mem2();
     test_mem2_falls_back();
     test_mem1();

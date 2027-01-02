@@ -28,6 +28,12 @@ static void put32(std::vector<std::uint8_t>& b, std::size_t at, std::uint32_t v)
 }
 
 int main() {
+    EXPECT_TRUE(has(riftwii::freeze_watch_status(RTFAULT_CLOCK), "clock"));
+    EXPECT_TRUE(has(riftwii::freeze_watch_status(RTFAULT_RETRACE), "TV refreshes"));
+    EXPECT_TRUE(has(riftwii::freeze_watch_status(RTFAULT_CLOCK | RTFAULT_RETRACE), "clock and TV"));
+    for (unsigned status : {RTFAULT_NO_RECORDER, RTFAULT_NO_ASYNC, RTFAULT_NO_SOURCE})
+        EXPECT_TRUE(has(riftwii::freeze_watch_status(status), "no freeze watch"));
+    EXPECT_TRUE(has(riftwii::freeze_watch_status(0), "unknown"));
     // Crashes, and what is not one.
     EXPECT_TRUE(rtfault_is_crash(RTFAULT_DSI, 0));
     EXPECT_TRUE(rtfault_is_crash(RTFAULT_ISI, 0));
@@ -111,6 +117,26 @@ int main() {
         EXPECT_TRUE(has(text, "Graphics chip: 0000001E\n"));
         EXPECT_TRUE(has(text, "Stack: 80010000 80020000\n"));
         EXPECT_FALSE(has(text, "FP owner"));
+        auto live = b;
+        live.resize(sizeof(rtfault_snapshot));
+        put32(live, offsetof(rtfault_snapshot, kind), RTFAULT_PICTURE);
+        put32(live, offsetof(rtfault_snapshot, count), 1);
+        put32(live, offsetof(rtfault_snapshot, caller), 0x80001235u);
+        put32(live, offsetof(rtfault_record, reserved) + 21 * 4, 2);
+        put32(live, offsetof(rtfault_snapshot, threads), 0x80200000);
+        put32(live, offsetof(rtfault_snapshot, threads) + 4, 0x10000);
+        put32(live, offsetof(rtfault_snapshot, threads) + 8, 30);
+        live[offsetof(rtfault_snapshot, slots) + 31] = 2;
+        EXPECT_TRUE(describe_game_fault(live.data(), live.size(), text, error));
+        EXPECT_TRUE(has(text, "80001234 (TV refresh)") && has(text, "waiting for background threads"));
+        EXPECT_TRUE(has(text, "same buffer") && has(text, "held 1") && has(text, "80200000 1 30"));
+        put32(live, offsetof(rtfault_snapshot, kind), RTFAULT_STALL);
+        put32(live, offsetof(rtfault_record, reserved) + 4, 1);
+        put32(live, offsetof(rtfault_snapshot, reason), 4);
+        EXPECT_TRUE(describe_game_fault(live.data(), live.size(), text, error));
+        EXPECT_TRUE(has(text, "disc timeout") && has(text, "No shared update"));
+        put32(live, offsetof(rtfault_snapshot, count), 65);
+        EXPECT_FALSE(describe_game_fault(live.data(), live.size(), text, error));
         const auto frames = offsetof(rtfault_record, frames);
         put32(b, frames + 4 * RTFAULT_FP_MARK, RTFAULT_FP_MAGIC);
         put32(b, frames + 4 * RTFAULT_FP_OWNER, 0x80080000);
@@ -138,6 +164,36 @@ int main() {
         b[0] = 0;
         EXPECT_FALSE(describe_game_fault(b.data(), b.size(), text, error));
         EXPECT_FALSE(describe_game_fault(b.data(), 100, text, error));
+    }
+
+    // The start of memory: a wiped one is said in words (Mario Kart Wii,
+    // 2026-12-31), an older record without the words still gives the ID away.
+    {
+        const auto own = [](std::size_t index) { return offsetof(rtfault_record, reserved) + index * 4; };
+        std::vector<std::uint8_t> b(RTFAULT_RECORD_BYTES, 0);
+        std::string text, error;
+        put32(b, 0, RTFAULT_MAGIC);
+        put32(b, 4, RTFAULT_VERSION);
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_DSI);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "the game's ID there is gone.\n"));
+        EXPECT_FALSE(has(text, "Memory at"));
+        put32(b, own(RTFAULT_LOW_MARK), RTFAULT_LOW_MAGIC);
+        put32(b, own(RTFAULT_LOW_SYSTEM + 21), 0x12345678);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_TRUE(has(text, "is gone, and so is the note of which thread runs.\n"));
+        EXPECT_TRUE(has(text, " 12345678\n"));
+        // An intact one is listed without the sentence.
+        std::memcpy(&b[offsetof(rtfault_record, game)], "RMCE01", 6);
+        put32(b, own(RTFAULT_LOW_HEAD), 0x524D4345);
+        put32(b, own(RTFAULT_LOW_SYSTEM + 9), 0x80346E10);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_FALSE(has(text, "overwritten"));
+        EXPECT_TRUE(has(text, "Memory at 80000000: 524D4345 "));
+        // A freeze uses the same words for its own notes.
+        put32(b, offsetof(rtfault_record, exception), RTFAULT_FREEZE);
+        EXPECT_TRUE(describe_game_fault(b.data(), b.size(), text, error));
+        EXPECT_FALSE(has(text, "Memory at"));
     }
 
     // Finding __OSUnhandledException by its string: through a string

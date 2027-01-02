@@ -214,6 +214,7 @@ struct LaunchExtras {
     // (CodeRabbit on #797). Empty: the launch reads the game's file.
     std::string gc_lan;
     std::string gc_lan_host;
+    std::string gc_save_states;  // the page's Save states, likewise
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode
@@ -260,6 +261,7 @@ struct LaunchExtras {
     int aspect = -1;              // -1 the game's own, 0 4:3, 1 16:9 (gx_force_aspect)
     bool rumble_off = false;      // gx_rumble_off
     bool speaker_off = false;     // gx_speaker_off
+    bool watch_file_ready = false;  // new file for this launch, never overwrite a pending report
     bool crash_logs = true;       // the game page's switch, also for channels
     bool gc_standin = false;   // GameCube controllers as Wii controllers (#587, runtime/rtgcwii.h)
     bool gc_standin_nunchuk = false;  // ...as a Wii Remote + Nunchuk, else as Classic Controllers

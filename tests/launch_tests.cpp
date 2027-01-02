@@ -558,6 +558,14 @@ static void test_saves() {
 
         // Sharper picture: off (the game as made) writes nothing, on
         // round-trips, anything else is off.
+        EXPECT_EQ(gc.game.gc_save_states, std::string("off"));
+        EXPECT_TRUE(gc.save().find("gcsavestates") == std::string::npos);
+        gc.game.gc_save_states = "on";
+        back.restore(gc.save());
+        EXPECT_EQ(back.game.gc_save_states, std::string("on"));
+        back.restore("*riftwii*\tgcsavestates\tmaybe\n");
+        EXPECT_EQ(back.game.gc_save_states, std::string("off"));
+        gc.game.gc_save_states = "off";
         EXPECT_EQ(gc.game.gc_sharp, std::string("off"));
         EXPECT_TRUE(gc.save().find("gcsharp") == std::string::npos);
         gc.game.gc_sharp = "on";

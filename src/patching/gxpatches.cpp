@@ -226,7 +226,16 @@ bool game_clears_mem1_top(const std::string& id) {
 // Wii U and in Felk Dolphin, 2612-495), and that RVZ's reads landed among
 // the game's own (no music on the tester's Wii U). The arena's end the game
 // keeps to: RiftWii's pieces go to MEM2's top, as Resident Evil 4's do.
-bool game_keeps_mem2_bottom(const std::string& id) { return id_is(id, "RZD"); }
+// Family Party: 90 Great Games Party Pack (SFY) black-screened on a tester's
+// Wii (2612-1679). Its crash record shows a jump into the pad code at
+// 0x90000958, where MEM2 held only zeros: the game had cleared it. Family
+// Party: Fitness Fun (SFK), from the same SDK, went black with no controller
+// connecting and no record. The screenshots' list of Bluetooth reads was at
+// 0x90000800 there, and a cleared entry loses the game's own callback. That
+// SFK clears the same memory is likely, not proven.
+bool game_keeps_mem2_bottom(const std::string& id) {
+    return id_is(id, "RZD") || id_is(id, "SFY") || id_is(id, "SFK");
+}
 
 // Ghostbusters' SDK: the runtime's code at the top of MEM2 stopped it at
 // its first disc read (Dolphin: an instruction fetch from 0x93572248), so
@@ -281,6 +290,10 @@ bool game_times_its_draw_wait(const std::string& id) { return id_is(id, "R4Q"); 
 // updates, waiting for the graphics chip. Only SUPE01 was checked.
 bool game_leaves_timer_unset(const std::string& id) { return id_is(id, "SUP"); }
 
+// Wii Party's Poserobics sets its beat by local music playback. Only the
+// US disc was checked. Other releases must pass both code searches too.
+bool game_sets_a_beat_by_music(const std::string& id) { return id_is(id, "SUP"); }
+
 // Mario & Sonic at the London 2012 Olympic Games resets its graphics chip
 // when a frame takes it 0.4 seconds, by a clock that runs fast in RiftPlay
 // (find_hung_chip_check). Only SIIE8P was checked, so a tester's log says
@@ -291,9 +304,9 @@ bool game_resets_a_hung_chip(const std::string& id) { return id_is(id, "SII"); }
 // page), Wii Sports and Wii Party (in the first second) never did on emulated
 // consoles; Mario Sports Mix (in its advanced basketball tutorial) hasn't been
 // tried there. In RiftPlay the crash recorder saves where they stand
-// (fault_hook.h, find_panic_halt). Only for games under investigation: the
-// record is written past the game's own calls to IOS, whose answers in that
-// moment are lost, so a game that only pauses very long would not go on.
+// (fault_hook.h, find_panic_halt). Only for games under investigation:
+// a long pause or a game drawing into one buffer can look like a freeze.
+// Live snapshots go through the game's own asynchronous calls to IOS.
 bool game_records_freezes(const std::string& id) {
     return id_is(id, "SII") || id_is(id, "RSP") || id_is(id, "SUP") || id_is(id, "RMK");
 }
@@ -321,6 +334,12 @@ bool game_loads_until_remote_connects(const std::string& id) { return id_is(id, 
 // minutes. It has a single thread, which starts every read at the same
 // update everywhere, so in a long load no word is needed.
 bool game_loads_in_small_reads(const std::string& id) { return id_is(id, "SF8"); }
+
+// Mario Sports Mix keeps a movie worker ready while all ten slots are
+// full. Only the next game updates can empty them. Waiting for it to
+// sleep costs five seconds again each time it refills a slot. Decide
+// from the shared disc ID, never a local sample of the worker's state.
+bool game_waits_for_background_threads(const std::string& id) { return id != "RMKE01"; }
 
 // Sonic Adventure 2 Battle (USA) clears MEM1 in 32 KiB steps after the
 // title screen, then fills it despite the lower ArenaHi. In Felk Dolphin

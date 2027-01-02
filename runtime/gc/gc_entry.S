@@ -1248,6 +1248,136 @@ gc_io_bootstrap:
     mr 3, 14
     b gc_io_worker
 
+#if GC_SAVE_STATES
+/* void gc_state_switch(struct gc_state_cpu* now, uint32_t stack_top, void* ctx)
+ *
+ * Keeps the processor in `now`, runs gc_state_run(ctx) on another stack
+ * (the caller's own is in MEM1, which a load replaces), then takes the
+ * processor from `now` again and returns. A load has put the state's
+ * registers there meanwhile, so it returns where that state was saved: the
+ * same call, in the same place of the game.
+ *
+ * Called and returning with interrupts off. The caller's volatile
+ * registers are its own business, as in any call, but not the
+ * floating-point ones: this code is soft-float, and what they hold may
+ * belong to a thread that sleeps (the SDK swaps them only when another
+ * thread uses them). The paired halves are only there with HID2's PSE on,
+ * and stored through GQR0 as plain floats, before and after its own value. */
+    .machine push
+    .machine "750cl"
+    .set GC_HID2, 920
+    .set GC_HID2_PSE_BIT, 2
+    .set GC_GQR0, 912
+    .globl gc_state_switch
+gc_state_switch:
+    stw 1, GC_STATE_CPU_GPR + 4(3)
+    stw 2, GC_STATE_CPU_GPR + 8(3)
+    stmw 13, GC_STATE_CPU_GPR + 52(3)
+    mflr 0
+    stw 0, GC_STATE_CPU_LR(3)
+    mfcr 0
+    stw 0, GC_STATE_CPU_CR(3)
+    .irp n, 0, 1, 2, 3
+    mfspr 0, 272 + \n
+    stw 0, GC_STATE_CPU_SPRG + 4 * \n(3)
+    .endr
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7
+    mfspr 0, GC_GQR0 + \n
+    stw 0, GC_STATE_CPU_GQR + 4 * \n(3)
+    .endr
+    mfspr 30, GC_HID2
+    stw 30, GC_STATE_CPU_HID2(3)
+    mr 31, 3
+    mfmsr 29
+    ori 0, 29, 0x2000               /* MSR[FP] */
+    mtmsr 0
+    isync
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    stfd \n, GC_STATE_CPU_FPR + 8 * \n(31)
+    .endr
+    mffs 0
+    stfd 0, GC_STATE_CPU_FPSCR(31)
+    lfd 0, GC_STATE_CPU_FPR(31)
+    extrwi. 0, 30, 1, GC_HID2_PSE_BIT
+    beq 1f
+    li 0, 0
+    mtspr GC_GQR0, 0
+    isync
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    psq_st \n, GC_STATE_CPU_PAIRED + 8 * \n(31), 0, 0
+    .endr
+1:  mtmsr 29
+    isync
+    /* The time stands still from here: what the game's clock shows after a
+     * save or a load. */
+2:  mftbu 6
+    mftbl 7
+    mftbu 0
+    cmpw 0, 6
+    bne 2b
+    stw 6, GC_STATE_CPU_TBU(31)
+    stw 7, GC_STATE_CPU_TBL(31)
+    mfdec 0
+    stw 0, GC_STATE_CPU_DEC(31)
+
+    addi 1, 4, -32
+    li 0, 0
+    stw 0, 0(1)
+    mr 3, 5
+    bl gc_state_run
+
+    mfmsr 29
+    ori 0, 29, 0x2000
+    mtmsr 0
+    isync
+    lwz 30, GC_STATE_CPU_HID2(31)
+    mtspr GC_HID2, 30
+    isync
+    extrwi. 0, 30, 1, GC_HID2_PSE_BIT
+    beq 3f
+    li 0, 0
+    mtspr GC_GQR0, 0
+    isync
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    psq_l \n, GC_STATE_CPU_PAIRED + 8 * \n(31), 0, 0
+    .endr
+3:  lfd 0, GC_STATE_CPU_FPSCR(31)
+    mtfsf 0xFF, 0
+    /* The first halves again, whole: a double lost precision above. */
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31
+    lfd \n, GC_STATE_CPU_FPR + 8 * \n(31)
+    .endr
+    mtmsr 29
+    isync
+    mr 3, 31
+    .irp n, 0, 1, 2, 3, 4, 5, 6, 7
+    lwz 0, GC_STATE_CPU_GQR + 4 * \n(3)
+    mtspr GC_GQR0 + \n, 0
+    .endr
+    .irp n, 0, 1, 2, 3
+    lwz 0, GC_STATE_CPU_SPRG + 4 * \n(3)
+    mtspr 272 + \n, 0
+    .endr
+    isync
+    lwz 0, GC_STATE_CPU_CR(3)
+    mtcr 0
+    lwz 0, GC_STATE_CPU_LR(3)
+    mtlr 0
+    li 0, 0
+    lwz 6, GC_STATE_CPU_TBU(3)
+    lwz 7, GC_STATE_CPU_TBL(3)
+    lwz 8, GC_STATE_CPU_DEC(3)
+    mttbl 0                         /* so that no carry lands in the upper half between the two */
+    mttbu 6
+    mttbl 7
+    mtdec 8
+    lwz 1, GC_STATE_CPU_GPR + 4(3)
+    lwz 2, GC_STATE_CPU_GPR + 8(3)
+    lmw 13, GC_STATE_CPU_GPR + 52(3)
+    blr
+    .machine pop
+#endif
+
     .balign 32
     .globl gc_context_data
 gc_context_data:

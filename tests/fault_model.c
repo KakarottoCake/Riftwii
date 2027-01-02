@@ -80,6 +80,26 @@ void fault_model_run(void* memory, uint32_t failure_at, int32_t failure, struct 
     trace->output_length = args[5];
 }
 #ifndef FAULT_LEGACY
+static unsigned watch_calls, watch_failure;
+static int model_open_async(uint32_t path, int mode, uint32_t callback, void* context) {
+    (void)path;
+    (void)callback;
+    (void)context;
+    watch_calls = mode == 2 ? 1 : 100;
+    return watch_failure == 1 ? -1 : 0;
+}
+static int model_write_async(int fd, void* data, int bytes, uint32_t callback, void* context) {
+    (void)callback;
+    if (fd == 11 && data == snapshot(context) && bytes == sizeof(struct rtfault_snapshot)) ++watch_calls;
+    return watch_failure == 2 ? -1 : 0;
+}
+static int model_close_async(int fd, uint32_t callback, void* context) {
+    (void)callback;
+    (void)context;
+    if (fd == 11) ++watch_calls;
+    return 0;
+}
+
 /* RiftPlay's state holds its word numbers, the game thread a frame on its
  * stack and the numbers of its own words. */
 void freeze_model_run(void* memory, const struct freeze_model_script* script, struct freeze_model_trace* trace) {
@@ -117,18 +137,40 @@ void freeze_model_run(void* memory, const struct freeze_model_script* script, st
     context.ticks_per_second = 60750000u;
     context.done = script->done;
     context.watch = (uint32_t)(uintptr_t)watch;
+    struct wnet_stats* stats = (struct wnet_stats*)((uint8_t*)memory + 0x16000);
+    stats->gave_up = 4;
+    stats->reason = WNET_END_DISC;
+    context.ipc_log_read = 0x80123440u;
+    context.stats = (uint32_t)(uintptr_t)stats;
+    host_head = (uint32_t)(uintptr_t)thread;
+    thread[0x2FC / 4] = script->cycle ? host_head : 0;
+    watch_calls = 0;
+    watch_failure = script->failure;
+    host_image = 123;
     host_ticks = script->now;
     host_context = (uint32_t)(uintptr_t)(script->own_read ? thread : thread + 0x400);
     host_fp_owner = script->owns_fp ? (uint32_t)(uintptr_t)thread : host_context;
     model_trace = &requests;
     model_failure_at = 0;
-    fault_on_clock(&context);
-    trace->requests = requests.count;
-    trace->step = context.step;
+    if (script->picture) {
+        host_ticks -= 30u * context.ticks_per_second;
+        watch[RT_FAULT_WATCH_RELEASED] = host_ticks;
+        fault_on_clock(&context, 0);
+        host_ticks = script->now;
+        watch[RT_FAULT_WATCH_RELEASED] = host_ticks;
+        if (script->picture == 2) ++host_image;
+    }
+    fault_on_clock(&context, context.ipc_log_read);
+    fault_on_clock(&context, 0x80123450u);
+    fault_on_clock(&context, 0);
+    if (context.pending == OPENING) fault_complete(11, &context);
+    if (context.pending == 12) fault_complete(sizeof(struct rtfault_snapshot), &context);
+    if (context.pending == CLOSED && watch_calls == 3) fault_complete(0, &context);
+    trace->requests = watch_calls;
+    trace->step = requests.count;
     trace->interrupts = host_interrupts;
-    memcpy(trace->record, &state->record, sizeof(trace->record));
-    /* The next read finds the record made and leaves it alone. */
-    fault_on_clock(&context);
-    if (requests.count != trace->requests) trace->requests = 0xFFFFFFFFu;
+    memcpy(trace->record, snapshot(&context), sizeof(trace->record));
+    fault_on_clock(&context, 0);
+    if (watch_calls != trace->requests) trace->requests = 0xFFFFFFFFu;
 }
 #endif

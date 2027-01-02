@@ -23,6 +23,7 @@ The other pages are for people working on it.
 | [CTGPR.md](CTGPR.md) | CTGP-R 1.03: how it is started, d2x's IOS reload block, what a console test must show |
 | [RIIFS.md](RIIFS.md) | The RiiFS network-pack protocol and how RiftWii uses it |
 | [RVZ.md](RVZ.md) | Reading Dolphin's RVZ disc images without unpacking them |
+| [SAVESTATES.md](SAVESTATES.md) | Save states in GameCube games: the buttons, what a state fits, how it is saved and loaded, the limits |
 | [CHANNEL.md](CHANNEL.md) | The Wii Menu channel: forwarder, installer and banner |
 | [KOREAN_FONT.md](KOREAN_FONT.md) | The Korean menu font: source, rebuild and checks |
 | [HEADLESS.md](HEADLESS.md) | Starting a game through RiftWii from another loader |

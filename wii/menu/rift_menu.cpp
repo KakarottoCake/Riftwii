@@ -43,6 +43,7 @@
 #include "transition.hpp"
 #include "riftwii/makefolders.hpp"
 #include "riftwii/menumotion.hpp"
+#include "riftwii/barfocus.hpp"
 #include "netplayarm.hpp"
 #include "netwire.hpp"
 #include "textfile.hpp"
@@ -890,6 +891,7 @@ struct SkinButton {
 	GuiButton button;
 	bool backAction = false;
 	bool clickReported = false;
+	bool round = false;  // a round face: ButtonKeysFrame's highlight is round too
 	// `x`, `y`: where the visible shape starts; `margin`: the texture's
 	// transparent border around it; `scale` shrinks the button (and its
 	// hit area) around the same top left corner.
@@ -909,6 +911,7 @@ struct SkinButton {
 		icon.SetScale(0.5f + scale / 2);
 		button.SetImage(&image);
 		button.SetImageOver(&imageOver);
+		round = &face == &skin::roundBtn;
 		if (&face == &skin::arrowLeft) button.SetPageDirection(-1);
 		if (&face == &skin::arrowRight) button.SetPageDirection(1);
 		if (label) button.SetLabel(&text);
@@ -966,10 +969,11 @@ static void HideButton(SkinButton& b)
 	b.button.SetVisible(false);
 }
 
-static void ClearStaleButtons(std::initializer_list<GuiButton*> buttons) {
+// `keep`: the button the D-pad has lit (ButtonKeys), which stays.
+static void ClearStaleButtons(std::initializer_list<GuiButton*> buttons, const GuiButton* keep = nullptr) {
 	if (AnyPointerLive()) return;
 	for (GuiButton* b : buttons)
-		if (b->GetState() == STATE::SELECTED) b->ResetState();
+		if (b != keep && b->GetState() == STATE::SELECTED) b->ResetState();
 }
 
 // Triggers `target` on an A press after `window`'s children have updated, so
@@ -999,6 +1003,162 @@ static void TriggerDefaultButtonA(GuiWindow& window, GuiButton& target, GuiTrigg
 			return;
 	}
 	target.SetState(STATE::CLICKED, t->chan);
+}
+
+// The D-pad on buttons that stand outside a list or grid. `rule` says which
+// one is lit, if any (riftwii/barfocus.hpp). A lit button is SELECTED: drawn
+// as a pointed-at one is, and pressed by A. Append it before its buttons and
+// whatever it takes the keys from, so that both see this frame's answer.
+class ButtonKeys : public GuiElement {
+public:
+	using Rule = std::function<void(GuiTrigger*, const riftwii::KeyPress&, riftwii::BarKeys&)>;
+	ButtonKeys(const std::vector<SkinButton*>& buttons, Rule rule) : rule_(std::move(rule))
+	{
+		for (SkinButton* b : buttons) {
+			buttons_.push_back(&b->button);
+			round_.push_back(b->round);
+		}
+	}
+	// The menu's loop puts a pressed button back to rest, and so does a popup
+	// that closes: the lit one is lit again before it is drawn.
+	void Draw() override { Light(); }
+	void Update(GuiTrigger* t) override
+	{
+		if (!t || !t->wpad || t->chan < 0 || t->chan >= 4) return;
+		// Not called while a popup or another page is up: a direction still
+		// held from there is no new press here.
+		if (FrameTimer - lastFrame_[t->chan] > 2)
+			for (riftwii::FreshPress& way : fresh_[t->chan]) way = riftwii::FreshPress();
+		lastFrame_[t->chan] = FrameTimer;
+		riftwii::KeyPress press = Read(t);
+		// A presses the button that was lit, not the one a direction in the
+		// same frame would move to.
+		if (press.a) {
+			press.up = press.down = press.left = press.right = false;
+			press.fresh_up = press.fresh_down = press.fresh_left = press.fresh_right = false;
+		}
+		const int before = keys_.lit;
+		rule_(t, press, keys_);
+		if (keys_.lit != before && keys_.active() && soundOver) soundOver->Play();
+		Light();
+	}
+	bool Active() const { return keys_.active(); }
+	GuiButton* Lit() const { return keys_.active() ? buttons_[keys_.lit] : nullptr; }
+	bool LitIsRound() const { return keys_.active() && round_[keys_.lit]; }
+	// Gives the keys back. With the GUI halted.
+	void Leave()
+	{
+		keys_.leave();
+		Light();
+	}
+private:
+	riftwii::KeyPress Read(GuiTrigger* t)
+	{
+		riftwii::KeyPress press;
+		press.pointer = AnyPointerLive();
+		press.a = riftwii::wii::PressedA(t);
+		const bool turned = t->WiimoteTurned;
+		// The GamePad's stick reads smaller: put on the others' scale.
+		const int drcX = t->wiidrcdata.stickX * PADCAL / WIIDRCCAL;
+		const int drcY = t->wiidrcdata.stickY * PADCAL / WIIDRCCAL;
+		const int stickX = t->pad.stickX, classicX = t->WPAD_StickX(0);
+		const int stickY = t->pad.stickY, classicY = t->WPAD_StickY(0);
+		const auto fresh = [&](int way, u32 wpad, u16 pad, u16 drc, int lean) {
+			const bool pressed = riftwii::wii::Pressed(t, wpad, pad, drc);
+			const bool held = (t->wpad->btns_h & wpad) || (t->pad.btns_h & pad) || (t->wiidrcdata.btns_h & drc);
+			return fresh_[t->chan][way].update(pressed, held, lean, PADCAL);
+		};
+		press.fresh_up = fresh(0, (turned ? WPAD_BUTTON_RIGHT : WPAD_BUTTON_UP) | WPAD_CLASSIC_BUTTON_UP,
+			PAD_BUTTON_UP, WIIDRC_BUTTON_UP, std::max({stickY, classicY, drcY}));
+		press.fresh_down = fresh(1, (turned ? WPAD_BUTTON_LEFT : WPAD_BUTTON_DOWN) | WPAD_CLASSIC_BUTTON_DOWN,
+			PAD_BUTTON_DOWN, WIIDRC_BUTTON_DOWN, std::max({-stickY, -classicY, -drcY}));
+		press.fresh_left = fresh(2, (turned ? WPAD_BUTTON_UP : WPAD_BUTTON_LEFT) | WPAD_CLASSIC_BUTTON_LEFT,
+			PAD_BUTTON_LEFT, WIIDRC_BUTTON_LEFT, std::max({-stickX, -classicX, -drcX}));
+		press.fresh_right = fresh(3, (turned ? WPAD_BUTTON_DOWN : WPAD_BUTTON_RIGHT) | WPAD_CLASSIC_BUTTON_RIGHT,
+			PAD_BUTTON_RIGHT, WIIDRC_BUTTON_RIGHT, std::max({stickX, classicX, drcX}));
+		if (!press.pointer) {
+			press.up = t->Up();
+			press.down = t->Down();
+			press.left = t->Left();
+			press.right = t->Right();
+		}
+		return press;
+	}
+	void Light()
+	{
+		GuiButton* lit = Lit();
+		// Only a state set here: a pointer's hover carries its channel.
+		if (lit_ && lit_ != lit && lit_->GetState() == STATE::SELECTED && lit_->GetStateChan() == -1)
+			lit_->ResetState();
+		lit_ = lit;
+		if (!lit) return;
+		for (GuiButton* other : buttons_)
+			// Whichever controller lit it: nothing points now, and a hover
+			// left from the pointer must not answer A as well.
+			if (other != lit && other->GetState() == STATE::SELECTED) other->ResetState();
+		if (lit->GetState() != STATE::CLICKED && lit->GetState() != STATE::DISABLED)
+			lit->SetState(STATE::SELECTED);
+	}
+	std::vector<GuiButton*> buttons_;
+	std::vector<bool> round_;  // which of buttons_ have a round face
+	Rule rule_;
+	riftwii::BarKeys keys_;
+	riftwii::FreshPress fresh_[4][4];
+	u32 lastFrame_[4] = {};
+	GuiButton* lit_ = nullptr;
+};
+
+// A highlight behind the button the D-pad has lit: a ring round a round
+// button, the lit tile's frame round a wide one. The round buttons' own lit
+// picture is only a little brighter: enough under the pointer's hand, not to
+// find the focus by. Append it after what the buttons stand on (a bar, a
+// panel) and before the buttons.
+class ButtonKeysFrame : public GuiElement {
+public:
+	explicit ButtonKeysFrame(const ButtonKeys& keys) : keys_(keys) {}
+	void Draw() override
+	{
+		GuiButton* lit = keys_.Lit();
+		if (!lit || !lit->IsVisible() || lit->GetState() == STATE::DISABLED) {
+			swelling_ = nullptr;
+			return;
+		}
+		if (lit != swelling_) {
+			swelling_ = lit;
+			swell_ = riftwii::wii::HoverSwell();
+		}
+		const float swell = swell_.Advance(true);
+		const skin::Tex* ring = keys_.LitIsRound() ? skin::RoundFocus(lit->GetWidth()) : nullptr;
+		// Without data (MEM2 was full at start), the tile's frame still shows.
+		if (ring && ring->data) {
+			// Grows as the button does (GuiButton::Draw), which would
+			// otherwise cover most of the ring.
+			skin::Draw(*ring, lit->GetLeft() + (lit->GetWidth() - ring->w) / 2.0f,
+				lit->GetTop() + (lit->GetHeight() - ring->h) / 2.0f, GetAlpha(),
+				riftwii::wii::ButtonSwellScale(lit->GetWidth(), swell));
+			return;
+		}
+		// The frame's picture has a clear margin for its glow.
+		constexpr float kMargin = 8.0f;
+		constexpr float kRoom = 2.0f;
+		const float out = kRoom + kMargin;
+		skin::DrawNine(skin::tile9Over, lit->GetLeft() - out, lit->GetTop() - out, lit->GetWidth() + 2 * out,
+			lit->GetHeight() + 2 * out, skin::kTileCorner, GetAlpha());
+	}
+private:
+	const ButtonKeys& keys_;
+	riftwii::wii::HoverSwell swell_;  // in step with the lit button's own
+	const GuiButton* swelling_ = nullptr;
+};
+
+// For a row of buttons that Left and Right move along.
+static void TakeLeftAndRight(GuiTrigger* t)
+{
+	// The press is used up here: a button with Left or Right as its hotkey
+	// (the banner screen's arrows) must not answer it too.
+	t->wpad->btns_d &= ~(WPAD_BUTTON_LEFT | WPAD_BUTTON_RIGHT | WPAD_CLASSIC_BUTTON_LEFT | WPAD_CLASSIC_BUTTON_RIGHT);
+	t->pad.btns_d &= ~(PAD_BUTTON_LEFT | PAD_BUTTON_RIGHT);
+	t->wiidrcdata.btns_d &= ~(WIIDRC_BUTTON_LEFT | WIIDRC_BUTTON_RIGHT);
 }
 
 // Flattened to one capped row: raw driver errors are sentences.
@@ -2754,8 +2914,23 @@ static ChannelChoice ShowChannel(int& index, int count, const BannerLoader& load
 	// Favourite: a small round button between Settings and Start (or 1),
 	// level with their middle, its star filled while the game shown is one.
 	FavoriteButton starBtn(kBannerStarX, 387, shownId);
+	// Down or Up wakes the row along the bottom, Start lit; until then Left
+	// and Right change the game.
+	std::vector<SkinButton*> row = {&pageBtn};
+	if (!shownId.empty()) row.push_back(&starBtn);
+	row.push_back(&goBtn);
+	const int rowSize = static_cast<int>(row.size());
+	ButtonKeys rowKeys(row, [rowSize](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+		const bool shown[3] = {true, true, true};
+		const bool had = keys.active();
+		riftwii::row_keys(keys, press, shown, rowSize);
+		if (had || keys.active()) TakeLeftAndRight(t);
+	});
+	ButtonKeysFrame rowFrame(rowKeys);
 	PopupWindow w(goBtn.button);
+	w.Append(&rowKeys);
 	w.Append(&view);
+	w.Append(&rowFrame);
 	if (count > 1) {
 		w.Append(&prevBtn.button);
 		w.Append(&nextBtn.button);
@@ -2779,7 +2954,8 @@ static ChannelChoice ShowChannel(int& index, int count, const BannerLoader& load
 		}
 		riftwii::wii::BannerSoundUpdate();
 		HaltGui();
-		ClearStaleButtons({&backBtn.button, &goBtn.button, &pageBtn.button, &prevBtn.button, &nextBtn.button, &starBtn.button});
+		ClearStaleButtons({&backBtn.button, &goBtn.button, &pageBtn.button, &prevBtn.button, &nextBtn.button, &starBtn.button},
+			rowKeys.Lit());
 		if (prevBtn.Clicked() || nextBtn.Clicked()) {
 			const int dir = nextBtn.Clicked() ? 1 : -1;
 			prevBtn.button.ResetState();
@@ -2814,6 +2990,8 @@ static ChannelChoice ShowChannel(int& index, int count, const BannerLoader& load
 			for (SkinButton* pressed : {&goBtn, &pageBtn})
 				if (pressed->Clicked()) pressed->button.ResetState();
 			if (starBtn.Clicked()) starBtn.button.ResetState();
+			// Another game: Left and Right change games again.
+			rowKeys.Leave();
 			transition::Begin(turn, area);
 			starBtn.Show(shownId);
 		} else if (starBtn.Clicked()) {
@@ -3229,6 +3407,16 @@ public:
 		const int picked = choices_.GetClicked();
 		return IsVisible() && picked >= 0 ? actions_[picked] : -1;
 	}
+	// For Home's bar below, as GuiGameGrid's own.
+	void ParkKeys(bool on) { choices_.SetKeysActive(!on); }
+	bool CanGoDown() const { return choices_.CanMove(0, 1); }
+	bool FocusedMiddle(float& x) const
+	{
+		const int at = choices_.Selected();
+		if (at < 0 || at >= static_cast<int>(tiles_.size())) return false;
+		x = tiles_[at].x + tiles_[at].w / 2.0f;
+		return true;
+	}
 	void Update(GuiTrigger* input) override
 	{
 		// Closing a popup enables every child of mainWindow again,
@@ -3498,9 +3686,13 @@ private:
 
 // The popup's title, body and buttons, with the page dimmed behind it.
 // Buttonless work boxes also have an indeterminate bar and a busy ring.
-// The A hotkey's choice stays lit until a pointer selects another button.
+// The A hotkey's choice stays lit until a pointer or the D-pad selects
+// another button.
 // Destructive questions put their safe choice first and reserve + for the
 // other choice; this drawing hint leaves that protection unchanged.
+// Left and Right choose between two buttons (ButtonKeys), except in those
+// destructive (`safeFirst`) questions: the guide promises that only the
+// pointer or + presses their second button.
 class PopupDefaultHighlight : public GuiElement {
 public:
 	PopupDefaultHighlight(GuiButton& first, GuiButton& second, bool hasFirst, bool hasSecond)
@@ -3509,10 +3701,13 @@ public:
 		const auto hovered = [](GuiButton& button) {
 			return button.GetState() == STATE::SELECTED || button.GetState() == STATE::HELD;
 		};
-		const bool pointerChoice = (hasFirst && hovered(first)) || (hasSecond && hovered(second));
+		const bool pointerChoice = (hasFirst && hovered(first)) || (hasSecond && hovered(second)) ||
+			(other && other->Active());
 		first.SetDefaultHighlight(hasFirst && !pointerChoice);
 		second.SetDefaultHighlight(!hasFirst && hasSecond && !pointerChoice);
 	}
+	// A further button the D-pad can light: while it is lit, A is its own.
+	const ButtonKeys* other = nullptr;
 private:
 	GuiButton& first;
 	GuiButton& second;
@@ -3550,6 +3745,9 @@ public:
 				  : (WPAD_BUTTON_B | WPAD_CLASSIC_BUTTON_B | WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME),
 			safeFirst ? PAD_BUTTON_START : PAD_BUTTON_B,
 			safeFirst ? WIIDRC_BUTTON_PLUS : (WIIDRC_BUTTON_B | WIIDRC_BUTTON_HOME)),
+		  pairKeys({&okBtn, &cancelBtn}, [this](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+			  PairRule(t, press, keys);
+		  }),
 		  defaultHighlight(okBtn.button, cancelBtn.button, !ok.empty(), !cancel.empty()),
 		  busy(cancel.empty() ? 320 : 100, 330, ok.empty() && cancel.empty()),
 		  hasOk(!ok.empty()), hasCancel(!cancel.empty()), chained(PopupJustClosed()),
@@ -3578,6 +3776,8 @@ public:
 		waitBar.SetVisible(!hasOk && !hasCancel);
 		w.Append(&waitBar);
 		if (!hasOk && !hasCancel) BodyAtTop(kBodyLines - 1);
+		// Ahead of the buttons, so that they see this frame's choice.
+		if (hasOk && hasCancel && !safeFirst) w.Append(&pairKeys);
 		w.Append(&defaultHighlight);
 		if (hasOk) w.Append(&okBtn.button);
 		if (hasCancel) w.Append(&cancelBtn.button);
@@ -3622,6 +3822,11 @@ public:
 		waitBar.SetVisible(active && !customContent);
 	}
 	void SetBody(const std::string& body) { bodyTxt.SetText(body.c_str()); }
+	// The D-pad's focus on a button added to the box (it must outlive the box).
+	void SetOtherChoice(const ButtonKeys* keys) { defaultHighlight.other = keys; }
+	// Left and Right do something else in this box: Down gives them to its
+	// two buttons, Up gives them back.
+	void KeepLeftAndRightForContent() { sidewaysTaken = true; }
 	// Something more in the box, over its whole width (it must outlive the box).
 	void Append(GuiElement* e)
 	{
@@ -3684,7 +3889,7 @@ public:
 	// last button was pressed.
 	bool Pressed()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		return hasCancel ? cancelBtn.Clicked() : hasOk && okBtn.Clicked();
 	}
 	// Something more drawn in the box (it must outlive the box), with the
@@ -3721,7 +3926,7 @@ public:
 	// answer once a button was pressed, else -1.
 	int Poll()
 	{
-		ClearStaleButtons({&okBtn.button, &cancelBtn.button});
+		ClearStaleButtons({&okBtn.button, &cancelBtn.button}, pairKeys.Lit());
 		if (hasCancel && cancelBtn.Clicked()) return 1;
 		if (hasOk && okBtn.Clicked()) return 0;
 		return -1;
@@ -3747,6 +3952,18 @@ public:
 		titleTxt.SetMaxWidth(room);  // also drops the text drawn at the old size
 	}
 private:
+	void PairRule(GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys)
+	{
+		// The box's other button is lit (a star): one thing at a time.
+		if (defaultHighlight.other && defaultHighlight.other->Active()) {
+			keys.leave();
+			return;
+		}
+		const bool had = keys.active();
+		riftwii::pair_keys(keys, press, sidewaysTaken);
+		// The same press must not also work what else Left and Right do.
+		if (sidewaysTaken && (had || keys.active())) TakeLeftAndRight(t);
+	}
 	// Centred, it sits in the middle of the room between the title band
 	// and the buttons, as the Wii's message does (libwiigui measures
 	// MIDDLE from the screen's middle, y 240); a list starts at the top.
@@ -3766,6 +3983,8 @@ private:
 	RollingText bodyTxt;
 	SkinButton okBtn;
 	SkinButton cancelBtn;
+	bool sidewaysTaken = false;
+	ButtonKeys pairKeys;  // over okBtn and cancelBtn: after them, before w
 	PopupDefaultHighlight defaultHighlight;
 	riftwii::wii::BusyRing busy;
 	ProgressBar waitBar{56, 280, 528};
@@ -4145,7 +4364,15 @@ static int ShowHomebrewPopup(const riftwii::wii::HomebrewApp& app, const std::st
 {
 	const std::string key = riftwii::app_tile_key(app.folder);
 	FavoriteButton starBtn(560, 24, key);
+	// Up lights the star, Down leaves it.
+	ButtonKeys starKeys({&starBtn}, [](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+		riftwii::above_keys(keys, press, true, true);
+	});
+	ButtonKeysFrame starFrame(starKeys);
 	PopupBox box(title, body, ok, cancel);
+	box.SetOtherChoice(&starKeys);
+	box.Append(&starKeys);
+	box.Append(&starFrame);
 	box.Append(&starBtn.button);
 	ResumeGui();
 	int choice = -1;
@@ -4153,7 +4380,7 @@ static int ShowHomebrewPopup(const riftwii::wii::HomebrewApp& app, const std::st
 		usleep(20000);
 		RestartIfOutOfMemory();
 		HaltGui();
-		ClearStaleButtons({&starBtn.button});
+		ClearStaleButtons({&starBtn.button}, starKeys.Lit());
 		if (starBtn.Clicked()) {
 			starBtn.button.ResetState();
 			box.ResetButtons();
@@ -5639,7 +5866,7 @@ static bool g_oldCiosReminded = false;  // ShowCiosReminder, once a session
 
 // What a report holds and where it goes, said before anything is sent.
 static const char* const kReportWhat =
-	"It holds RiftWii's logs and settings, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.";
+	"It holds RiftWii's logs and settings, the ProMote or PadMote plugin's log if there is one, the game's choices and packs, and which console, IOS and controllers this is. It goes to dpaste.com, or to mclo.gs or paste.c-net.org when that fails, where anyone with its link can read it.";
 
 // The menu ran out of memory (wii/core/memlimits.hpp, GuardMenuMemory):
 // RiftWii restarts at the next turn of a screen's loop. The drive scan is
@@ -5920,9 +6147,9 @@ static void OfferNintendontSavesOnce(const std::function<void(bool)>& homeShown)
 // holds six lines), for the release script to keep up to date. Shown
 // once when they change; Settings > Help > What's new shows them again.
 static const char* const kWhatsNew[] = {
-	"The Rift Store is back, with a new list of apps",
-	"Fewer downloads fail because of the Wii's clock",
-	"Questions while a game starts can be read again",
+	"GameCube games can have save states (see Options)",
+	"The D-pad reaches every button in the menu",
+	"Games start from Windows 11 and Mac shares too",
 };
 
 static std::string WhatsNewText()
@@ -7579,10 +7806,16 @@ static void TestShareConnection(const riftwii::netshare::Address& address)
 				message = tr("The server accepted the login, but this user may not read the share. Check the share's permissions.");
 				break;
 			case ShareTestFailure::Other:
-				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required signing or encryption.");
+				message = tr("The server refused SMB or requires unsupported settings. It must allow SMB 3.0 without required encryption. A server that requires signing also needs a user name and password.");
 				break;
 			case ShareTestFailure::Folder:
 				message = tr("The folder could not be read. Check its path and read access. See session.log for details.");
+				break;
+			case ShareTestFailure::Signing:
+				message = tr("The server's signed replies could not be checked. See session.log.");
+				break;
+			case ShareTestFailure::Random:
+				message = tr("This server's login needs random numbers the Wii could not get. See session.log.");
 				break;
 			case ShareTestFailure::Protocol:
 				message = tr("The connection could not be set up. See session.log for details.");
@@ -8702,6 +8935,9 @@ static bool OpenStore(GuiWindow& parent, bool& checkUpdate)
 	return changed;
 }
 
+// The bar button the D-pad lit last, for coming down from the shelf.
+static int g_homeBarLast = 0;
+
 static int MenuSource(FrontendState& state)
 {
 	int menu = MENU_NONE;
@@ -8827,12 +9063,14 @@ static int MenuSource(FrontendState& state)
 	// at 14 px is wider than that, so the old cut ended it in "...".
 	const int sideW = dipLeft - 2 - (36 - wide);  // a widescreen menu's start further out, at its own edge
 	viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-	// About 10 px clear of the bar's line above (y 350) and of the round
-	// buttons' rims below (y 382).
-	viewTxt.SetPosition(36 - wide, 355);
+	// Between the bar's line above (y 350) and the round buttons below. The
+	// letters' tails end at y 370; the ring round a button the D-pad has lit
+	// (ButtonKeysFrame) starts at y 373, its faint outer glow just above.
+	constexpr int kSideTextY = 351;
+	viewTxt.SetPosition(36 - wide, kSideTextY);
 	viewTxt.SetMaxWidth(sideW);
 	pageTxt.SetAlignment(ALIGN_H::RIGHT, ALIGN_V::TOP);
-	pageTxt.SetPosition(-36 + wide, 355);
+	pageTxt.SetPosition(-36 + wide, kSideTextY);
 	// A name while the pointer rests on a round button. Every one of them
 	// (Show, Layout, Search and the gear) shares the bar's status line, so
 	// no name covers a game's tile and none pops up anywhere else.
@@ -8912,12 +9150,13 @@ static int MenuSource(FrontendState& state)
 	SkinButton settingsBtn(skin::roundBtn, skin::roundBtnOver, 2, 530 + wide, 378, nullptr,
 		WPAD_BUTTON_2 | WPAD_CLASSIC_BUTTON_X, PAD_TRIGGER_Z, WIIDRC_BUTTON_Y, &skin::iconGear);
 	// Search: B on a GameCube controller, ZL on a Classic Controller (a
-	// Wii Remote has no button left; point and press A). Small, on the bar
-	// left of the gear.
+	// Wii Remote has no button left; point, or come down to it with the
+	// D-pad, and press A). Small, on the bar left of the gear.
 	SkinButton searchBtn(skin::roundBtn, skin::roundBtnOver, 2, searchX, searchY, nullptr,
 		WPAD_CLASSIC_BUTTON_ZL, PAD_BUTTON_B, 0, &skin::iconSearch, 0.5f);
 	searchBtn.backAction = false;
-	// The Rift Store: pointed at (or a controller's stick pointer) and A.
+	// The Rift Store: pointed at (or a controller's stick pointer), or come
+	// down to with the D-pad, and A.
 	SkinButton storeBtn(skin::roundBtn, skin::roundBtnOver, 2, storeX, searchY, nullptr,
 		0, 0, 0, &skin::iconStore, 0.5f);
 	// GameCube L/R already turn pages and L modifies letter jumps. Keep
@@ -8947,9 +9186,49 @@ static int MenuSource(FrontendState& state)
 	rescanBtn.SetTrigger(&trigRescan);
 	exitBtn.SetTrigger(&trigExit);
 
+	// Down from the grid's bottom row lights the bar's buttons, left to
+	// right; Up goes back to the same tile.
+	SkinButton* const barButtons[5] = {&filterBtn, &layoutBtn, &storeBtn, &searchBtn, &settingsBtn};
+	unsigned gridMoves = grid.Moves();
+	ButtonKeys barKeys({std::begin(barButtons), std::end(barButtons)},
+		[&](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+			float centres[5];
+			bool shown[5];
+			for (int i = 0; i < 5; ++i) {
+				GuiButton& button = barButtons[i]->button;
+				shown[i] = button.IsVisible();
+				centres[i] = button.GetLeft() + button.GetWidth() / 2.0f;
+			}
+			const bool empty = emptyState.IsVisible();
+			riftwii::HomeContent content;
+			content.blocked = grid.Carrying() || grid.CoverZoomed() || grid.GenreHeld();
+			content.letters_held = GuiGameGrid::LettersHeld(t);
+			content.present = empty || grid.HasTiles();
+			content.can_go_down = empty ? emptyState.CanGoDown() : grid.CanStepDown();
+			content.moved = grid.Moves() != gridMoves;
+			gridMoves = grid.Moves();
+			if (empty) {
+				content.has_x = emptyState.FocusedMiddle(content.x);
+			} else if (!grid.Shelf()) {
+				float x = 0, y = 0, width = 0, height = 0;
+				content.has_x = grid.TileRect(grid.FocusedIndex(), x, y, width, height);
+				content.x = x + width / 2;
+			}
+			const bool had = keys.active();
+			riftwii::home_bar_keys(keys, g_homeBarLast, press, content, centres, shown, 5);
+			// Also on the frame the keys come back, so the Up that brought
+			// them does not move a row as well.
+			const bool parked = had || keys.active();
+			grid.ParkKeys(parked);
+			emptyState.ParkKeys(parked);
+		});
+
+	ButtonKeysFrame barFrame(barKeys);
+
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
 	const HomeWindowWatch homeWatch(w);
+	w.Append(&barKeys);
 	w.Append(&grid);
 	w.Append(&emptyNote);
 	w.Append(&emptyState);
@@ -8960,6 +9239,7 @@ static int MenuSource(FrontendState& state)
 	w.Append(&lcd);
 	w.Append(&dateTxt);
 	w.Append(&statusTxt);
+	w.Append(&barFrame);
 	w.Append(&filterBtn.button);
 	w.Append(&nextFilterBtn.button);
 	w.Append(&settingsBtn.button);
@@ -9026,7 +9306,7 @@ static int MenuSource(FrontendState& state)
 			viewTxt.SetText(name.c_str());
 		} else {
 			viewTxt.SetAlignment(ALIGN_H::LEFT, ALIGN_V::TOP);
-			viewTxt.SetPosition(36 - wide, 355);
+			viewTxt.SetPosition(36 - wide, kSideTextY);
 			viewTxt.SetMaxWidth(sideW);
 			setViewText(name);
 		}
@@ -9075,15 +9355,23 @@ static int MenuSource(FrontendState& state)
 	// only for the boxes either side of the shelf's focus, so a game's full
 	// cover came only once the shelf had been scrolled to it.
 	std::vector<std::string> coverQueue;
+	// Emulator games whose sources had no picture last time. Whether it is
+	// time to ask again is in a file for each: with a thousand games, reading
+	// them all before Home drew held it for a minute (#970). They are read a
+	// few at a time on the network's thread, once the covers are in.
+	std::vector<std::string> noteQueue;
+	unsigned notesRead = 0, notesDue = 0;
 	// Left for a game's page (or anywhere) before they were fetched, the
 	// queued covers are no longer looked at: back on Home they are queued
 	// again, before the full covers waiting in g_boxQueue.
 	struct ForgetUnfetchedCovers {
 		std::vector<std::string>& queue;
+		std::vector<std::string>& notes;
 		~ForgetUnfetchedCovers() {
 			for (const std::string& id : queue) g_coversChecked.erase(id);
+			for (const std::string& id : notes) g_coversChecked.erase(id);
 		}
-	} forgetUnfetchedCovers{coverQueue};
+	} forgetUnfetchedCovers{coverQueue, noteQueue};
 	// Appends the games listed now and not looked at yet: called again as
 	// the list changes (another view, a search, a part of the scan), as a
 	// game the Mods view leaves out is first listed under All games.
@@ -9098,21 +9386,34 @@ static int MenuSource(FrontendState& state)
 		// games): the pictures' folders are listed once for them all, rather
 		// than walked for each (wii/menu/artfolder.hpp).
 		riftwii::wii::ArtFolderLook look;
+		// SteamGridDB's key is read once for them all, and only if asked about.
+		int steamGridKey = riftwii::wii::Settings().steamgrid_covers ? -1 : 0;
+		const auto queueIfWanted = [&](const std::string& id) {
+			if (!riftwii::emulator_cover_id(id) && !riftwii::emulator_banner_id(id)) {
+				if (riftwii::wii::CoverWanted(id)) coverQueue.push_back(id);
+				return;
+			}
+			if (steamGridKey < 0) steamGridKey = riftwii::wii::SteamGridKeyFound() ? 1 : 0;
+			switch (riftwii::wii::AskEmulatorCover(id, steamGridKey != 0)) {
+				case riftwii::wii::EmulatorCoverAsk::Wanted: coverQueue.push_back(id); break;
+				case riftwii::wii::EmulatorCoverAsk::CheckNotes: noteQueue.push_back(id); break;
+				case riftwii::wii::EmulatorCoverAsk::No: break;
+			}
+		};
 		for (const GridItem& item : items) {
 			// A mod's tile asks for the game's cover, which it shows without
 			// one of its own, and for its own (#385), when GameTDB has one.
 			for (const std::string& cover : {item.id, CoverName(item)}) {
 				if (cover.empty()) continue;
 				if (CoverDownloadsOff(cover)) continue;
-				if (g_coversChecked.insert(cover).second && cover != riftwii::wii::CoverFetchGame() &&
-				    riftwii::wii::CoverWanted(cover))
-					coverQueue.push_back(cover);
+				if (g_coversChecked.insert(cover).second && cover != riftwii::wii::CoverFetchGame())
+					queueIfWanted(cover);
 			}
 			if (grid.Channels()) {
 				const std::string banner = riftwii::emulator_banner_key(item.id, skin::WideMenu());
 				if (!banner.empty() && !g_emulatorBannersOff && g_coversChecked.insert(banner).second &&
-				    banner != riftwii::wii::CoverFetchGame() && riftwii::wii::CoverWanted(banner))
-					coverQueue.push_back(banner);
+				    banner != riftwii::wii::CoverFetchGame())
+					queueIfWanted(banner);
 			}
 		}
 		if (g_boxesOff || g_coversOff) return;
@@ -9378,6 +9679,8 @@ static int MenuSource(FrontendState& state)
 	if (g_retryMissingCovers) {
 		// Asked for by name, so even the games GameTDB had no picture for
 		// in the last week are asked again (it may have one by now).
+		// The folders are listed once, to pass over the games without a note.
+		riftwii::wii::ArtFolderLook look;
 		for (const GridItem& item : items) {
 			riftwii::wii::ForgetCoverMiss(item.id);
 			// A mod tile's own cover too (#385).
@@ -9391,6 +9694,7 @@ static int MenuSource(FrontendState& state)
 		}
 		ResetCoverDownloads();
 		coverQueue.clear();  // queued by the first refresh, before the misses were forgotten
+		noteQueue.clear();
 		g_retryMissingCovers = false;
 		logf("Covers: downloading the missing covers, boxes and 3D covers again for %u game(s), "
 		     "including those GameTDB had none for (Settings > Online > Download missing covers)\n",
@@ -9549,8 +9853,10 @@ static int MenuSource(FrontendState& state)
 			bool coverBusy = false;
 			if (CountCoverFetch(got, arrived, coverError, &coverBusy)) {
 				CoverDownloadsOff(arrived) = true;
-				coverQueue.erase(std::remove_if(coverQueue.begin(), coverQueue.end(),
-					[](const std::string& id) { return CoverDownloadsOff(id); }), coverQueue.end());
+				for (std::vector<std::string>* queue : {&coverQueue, &noteQueue}) {
+					queue->erase(std::remove_if(queue->begin(), queue->end(),
+						[](const std::string& id) { return CoverDownloadsOff(id); }), queue->end());
+				}
 				coverNote = tr("Covers could not be downloaded ({1}). To try again, use Settings > Online > Download missing covers.", {FlatCapped(coverError, 60)});
 			}
 			// Asked for again first, once the wait is over.
@@ -9664,6 +9970,7 @@ static int MenuSource(FrontendState& state)
 			g_covers3dCardFailed = cardFailed;
 			g_covers3dOff = cardFailed;
 			coverQueue.clear();
+			noteQueue.clear();
 			queueCovers();
 			g_gcBannersAsked.clear();
 			g_gcBannersOff = false;
@@ -9951,6 +10258,36 @@ static int MenuSource(FrontendState& state)
 					g_boxQueue.erase(g_boxQueue.begin() + static_cast<std::ptrdiff_t>(pick));
 			}
 		}
+		// The emulator games whose sources had no picture last time, a few
+		// notes at a time and after everything above, which shows something.
+		// The Names view downloads no covers: a batch read as it came on
+		// waits to be taken until a view with pictures is back.
+		const bool picturesShown = riftwii::wii::Settings().home_tiles != "names";
+		std::vector<std::string> lookAgain;
+		if (picturesShown && riftwii::wii::TakeEmulatorNoteCheck(lookAgain)) {
+			for (const std::string& id : lookAgain) {
+				if (CoverDownloadsOff(id) || std::find(coverQueue.begin(), coverQueue.end(), id) != coverQueue.end()) continue;
+				coverQueue.push_back(id);
+				++notesDue;
+			}
+			if (noteQueue.empty()) {
+				logf("Emulator covers: %u game(s) had no picture last time; %u of them are looked for again now\n",
+				     notesRead, notesDue);
+				notesRead = notesDue = 0;
+			}
+		}
+		if (picturesShown && !g_sdGone && !g_sdRemovalPending && !g_scanning && coverQueue.empty() && !noteQueue.empty() &&
+		    !networkTaken() && !riftwii::wii::NetFailed() && riftwii::wii::CoverFetchGame().empty() && !DownloadsWaiting()) {
+			// Few enough that a launch or a download waiting for the thread
+			// gets it within a second.
+			constexpr std::size_t kNotesAtOnce = 8;
+			const std::size_t count = std::min(kNotesAtOnce, noteQueue.size());
+			const auto end = noteQueue.begin() + static_cast<std::ptrdiff_t>(count);
+			if (riftwii::wii::StartEmulatorNoteCheck({noteQueue.begin(), end})) {
+				noteQueue.erase(noteQueue.begin(), end);
+				notesRead += static_cast<unsigned>(count);
+			}
+		}
 		// None of either started this turn: what the downloads came to so
 		// far, once for each new batch.
 		if (!riftwii::wii::NetBackgroundBusy() && riftwii::wii::BoxFetchGame().empty() &&
@@ -10100,6 +10437,7 @@ static int MenuSource(FrontendState& state)
 			// tried) are asked for again, for every game now listed.
 			ResetCoverDownloads();
 			coverQueue.clear();
+			noteQueue.clear();
 			queueCovers();
 			// The scan is done with the SD card: the Homebrew view's
 			// covers may read the game database now.
@@ -10345,7 +10683,8 @@ static int MenuSource(FrontendState& state)
 			setButtonHints();
 			showStatus();
 		}
-		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button});
+		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button},
+			barKeys.Lit());
 		// A hover name fades in while the pointer rests on its button, and out after.
 		const bool settingsHovered = settingsBtn.button.GetState() == STATE::SELECTED;
 		const bool filterHovered = filterBtn.button.GetState() == STATE::SELECTED;
@@ -11027,6 +11366,7 @@ static int MenuSource(FrontendState& state)
 			if (searched) {
 				g_search = TrimSearch(typed);
 				logf("Home: search \"%s\"\n", g_search.c_str());
+				barKeys.Leave();  // A opens a game it found, not the search again
 			} else {
 				g_search = before;
 			}
@@ -11540,7 +11880,7 @@ struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
 		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
-		GcSharp, GcWidth, GcSpeed, GcVolume, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
+		GcSharp, GcWidth, GcSpeed, GcVolume, GcSaveStates, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
 };
@@ -12318,6 +12658,9 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		}
 		append(W::GcVolume, MenuRow(FlowRow::Kind::Option, tr("Volume boost"),
 			GcVolumeName(game.gc_volume), riftwii::gc_volume_boost_db(game) != 0));
+		const bool saveStatesOn = game.gc_save_states == "on";
+		append(W::GcSaveStates, MenuRow(FlowRow::Kind::Option, tr("Save states"),
+			saveStatesOn ? tr("On") : tr("Off"), saveStatesOn));
 		const int languageNumber = riftwii::gc_language_number(game, console);
 		const std::string languageNow = GcLanguageName(languageNumber >= 0 ? riftwii::kGcLanguages[languageNumber] : "game");
 		append(W::GcLanguage, MenuRow(FlowRow::Kind::Option, tr("Game language"),
@@ -12815,7 +13158,8 @@ static std::string CardDots(std::size_t count, std::size_t shown)
 }
 
 // The controls cards in one popup: Left and Right (or the arrows) turn to
-// the other controllers' cards, the dots say which is shown. `starting`:
+// the other controllers' cards, the dots say which is shown. With Play and
+// Back, Down gives Left and Right to those two until Up. `starting`:
 // before a game starts, with Play and Back; true when Play was pressed.
 // Otherwise OK alone.
 static bool ShowGcControls(bool starting)
@@ -12852,6 +13196,7 @@ static bool ShowGcControls(bool starting)
 		box.Append(&dots);
 		box.Append(&prevBtn.button);
 		box.Append(&nextBtn.button);
+		box.KeepLeftAndRightForContent();
 	}
 	std::size_t shown = 0;
 	const auto show = [&](std::size_t i) {
@@ -17420,6 +17765,14 @@ static void MenuCheats(FrontendState& state)
 		prompts.SetShown(searchPrompt, loaded);
 	};
 
+	// Up from the top row lights the search button, Down goes back.
+	ButtonKeys searchKeys({&searchBtn}, [&](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+		const bool had = keys.active();
+		riftwii::above_keys(keys, press, searchBtn.button.IsVisible(), list.AtTop());
+		list.SetKeysActive(!had && !keys.active());
+	});
+	ButtonKeysFrame searchFrame(searchKeys);
+
 	HaltGui();
 	showHeader();
 	GuiWindow w(screenwidth, screenheight);
@@ -17429,6 +17782,8 @@ static void MenuCheats(FrontendState& state)
 	w.Append(&gameTxt);
 	w.Append(&sourceTxt);
 	w.Append(&noteCard);
+	w.Append(&searchKeys);
+	w.Append(&searchFrame);
 	w.Append(&list);
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
@@ -17577,6 +17932,8 @@ static void MenuCheats(FrontendState& state)
 		list.GetClickedBack();
 		backBtn.button.ResetState();
 		searchBtn.button.ResetState();
+		// Back from the keyboard, the D-pad is the list's.
+		searchKeys.Leave();
 		shownRow = -1;
 		if (!confirmed) return;
 		const std::string words = TrimSearch(text);
@@ -17593,7 +17950,7 @@ static void MenuCheats(FrontendState& state)
 	{
 		usleep(10000);
 		HaltGui();
-		ClearStaleButtons({&backBtn.button, &searchBtn.button});
+		ClearStaleButtons({&backBtn.button, &searchBtn.button}, searchKeys.Lit());
 		if (loaded != headerLoaded || search != headerSearch) showHeader();
 		// Its hotkeys fire even while it is off the screen.
 		if (searchBtn.Clicked(loaded)) {
@@ -18657,6 +19014,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	if (g.gc_width != "global") ++changed;
 	if (g.gc_speed == "60") ++changed;
 	if (riftwii::gc_volume_boost_db(g) != 0) ++changed;
+	if (g.gc_save_states == "on") ++changed;
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
 	if (g.crash_logs == "off") ++changed;
@@ -18919,8 +19277,8 @@ static void DecorateGameSettingRows(const FrontendState& state, std::vector<Flow
 			const bool changed = row.on || (ref.what == W::Cios && state.model.game.cios != "global");
 			if (!showAdvanced && !changed) continue;
 		}
-		// Sharper picture is on or off: a switch, as Rumble's.
-		if (ref.what == W::GcSharp) {
+		// Sharper picture and Save states are on or off: a switch, as Rumble's.
+		if (ref.what == W::GcSharp || ref.what == W::GcSaveStates) {
 			row.kind = FlowRow::Kind::Toggle;
 			row.value = row.on ? tr("On") : tr("Off");
 		}
@@ -19345,6 +19703,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Choose 60 Hz for smoother play if the game and TV support it."));
 			else if (ref.what == RowRef::What::GcVolume)
 				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
+			else if (ref.what == RowRef::What::GcSaveStates)
+				say(tr("In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."));
 			else if (ref.what == RowRef::What::GcLanguage)
 				say(tr("Change this game's language without changing the Wii's language."));
 			else if (ref.what == RowRef::What::GcControls)
@@ -19621,6 +19981,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			}
 			else if (ref.what == RowRef::What::GcLanPublic) game.gc_lan_public = game.gc_lan_public == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
+			else if (ref.what == RowRef::What::GcSaveStates)
+				game.gc_save_states = game.gc_save_states == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
 			else if (ref.what == RowRef::What::GcVolume) game.gc_volume = StepValue(kGcVolumeChoices, game.gc_volume, direction);
@@ -21201,6 +21563,22 @@ static void GcAdapterTestPage()
 	SkinButton importBtn(skin::pill, skin::pillOver, 4, 328, 348, tr("Import from Nintendont"), 0, 0, 0);
 	// The French label is the widest of the six translations.
 	importBtn.text.SetFontSize(16);
+	// Left and Right light the two buttons, except on a GameCube or USB
+	// controller: this page is for trying those, and an A pressed to test
+	// one must not open anything. They have Y for the check, and the import
+	// is in Settings too.
+	ButtonKeys buttonKeys({&checkBtn, &importBtn},
+		[](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+			const bool tried = t->pad.btns_h != 0 || t->pad.btns_d != 0 ||
+				std::abs(static_cast<int>(t->pad.stickX)) > PADCAL || std::abs(static_cast<int>(t->pad.stickY)) > PADCAL;
+			if (tried) {
+				keys.leave();
+				return;
+			}
+			const bool shown[2] = {true, true};
+			riftwii::side_keys(keys, press, shown, 2);
+		});
+	ButtonKeysFrame buttonFrame(buttonKeys);
 
 	HaltGui();
 	GuiWindow w(screenwidth, screenheight);
@@ -21213,6 +21591,8 @@ static void GcAdapterTestPage()
 	w.Append(&noteTxt);
 	w.Append(&backBtn.button);
 	w.Append(&prompts);
+	w.Append(&buttonKeys);
+	w.Append(&buttonFrame);
 	w.Append(&checkBtn.button);
 	w.Append(&importBtn.button);
 	mainWindow->Append(&w);
@@ -21234,7 +21614,7 @@ static void GcAdapterTestPage()
 		usleep(20000);
 		RestartIfOutOfMemory();
 		HaltGui();
-		ClearStaleButtons({&backBtn.button, &checkBtn.button, &importBtn.button});
+		ClearStaleButtons({&backBtn.button, &checkBtn.button, &importBtn.button}, buttonKeys.Lit());
 		if (importBtn.Clicked()) {
 			importBtn.button.ResetState();
 			mainWindow->Remove(&w);
@@ -23741,6 +24121,21 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	list.SetRows(&rows);
 	list.Select(twoPane ? pane->rowMemory[static_cast<int>(section)] : 0);
 	if (twoPane) list.SetKeysActive(false);
+	// Up from the top section or row lights the search button, Down goes back.
+	std::unique_ptr<ButtonKeys> searchKeys;
+	std::unique_ptr<ButtonKeysFrame> searchFrame;
+	if (twoPane) {
+		searchKeys.reset(new ButtonKeys({searchButton},
+			[&](GuiTrigger*, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
+				const bool had = keys.active();
+				const bool atTop = side == 0 ? !sectionList.CanMove(0, -1) : list.AtTop();
+				riftwii::above_keys(keys, press, true, atTop);
+				const bool parked = had || keys.active();
+				sectionList.SetKeysActive(!parked && side == 0);
+				list.SetKeysActive(!parked && side == 1);
+			}));
+		searchFrame.reset(new ButtonKeysFrame(*searchKeys));
+	}
 	const int noteLines = NoteCard::kLines;  // four lines of 13 points end at y 402 at 4:3, 15 points at y 410 at 16:9
 	RollingText noteTxt("", compact ? 13 : 15, skin::kInkSoft);
 	Place(noteTxt, noteX + 36, NoteCard::kTextY);
@@ -23767,6 +24162,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 	w.Append(&titleTxt);
 	w.Append(&versionTxt);
 	if (twoPane) {
+		w.Append(searchKeys.get());
+		w.Append(searchFrame.get());
 		w.Append(&sectionList);
 		w.Append(&searchButton->button);
 	}
@@ -23952,7 +24349,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 			}
 		}
 		if (twoPane) {
-			ClearStaleButtons({&searchButton->button});
+			ClearStaleButtons({&searchButton->button}, searchKeys->Lit());
 			// Where the pointers are: on the rows (not the note under them), or on
 			// the tiles' column at all.
 			bool pointerOnRows = false, anyPointer = false;
@@ -24009,8 +24406,8 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				side = 0;
 				shownRow = -1;
 			}
-			sectionList.SetKeysActive(side == 0);
-			list.SetKeysActive(side == 1);
+			sectionList.SetKeysActive(side == 0 && !searchKeys->Active());
+			list.SetKeysActive(side == 1 && !searchKeys->Active());
 			if (searchButton->Clicked()) {
 				pane->rowMemory[static_cast<int>(section)] = list.Selected();
 				pane->searchAsked = true;
@@ -25090,6 +25487,7 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 				side = 0;
 				shownRow = -1;
 				// The keys go with the focus at once, not on the next pass.
+				searchKeys->Leave();
 				sectionList.SetKeysActive(true);
 				list.SetKeysActive(false);
 				// This press is spent: it must not also leave Settings.

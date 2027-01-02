@@ -54,5 +54,27 @@
 #ifndef GC_PROGRAMS
 #define GC_PROGRAMS (!GC_NETPLAY)
 #endif
+/* Save states (gc_state.h): two consoles in step cannot each go back in
+ * time. */
+#ifndef GC_SAVE_STATES
+#define GC_SAVE_STATES (!GC_NETPLAY)
+#endif
+
+/* gc_entry.S's gc_state_switch: struct gc_state_cpu (gc_state.h), and the
+ * stack a state is saved or put back on. */
+#define GC_STATE_CPU_FPR 0
+#define GC_STATE_CPU_PAIRED 256
+#define GC_STATE_CPU_FPSCR 512
+#define GC_STATE_CPU_GPR 520
+#define GC_STATE_CPU_LR 648
+#define GC_STATE_CPU_CR 652
+#define GC_STATE_CPU_GQR 656
+#define GC_STATE_CPU_SPRG 688
+#define GC_STATE_CPU_HID2 704
+#define GC_STATE_CPU_TBU 708
+#define GC_STATE_CPU_TBL 712
+#define GC_STATE_CPU_DEC 716
+#define GC_STATE_CPU_BYTES 720
+#define GC_STATE_STACK_BYTES 0x2000
 
 #endif

@@ -88,6 +88,7 @@
 #include "riftwii/launch.hpp"
 #include "riftwii/netsavekeep.hpp"
 #include "rtwnet.h"
+#include "rtfault.h"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/launchargs.hpp"
 #include "riftwii/osrestart.hpp"
@@ -2341,6 +2342,9 @@ void plan_game_extras(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
         // Like the Remote log, keep wait reports out of redirected saves.
         WiinetIos original;
         if (resident) {
+            original.watch_open = resident->originals[RT_IPC_ASYNC(kIpcOpen)];
+            original.watch_write = resident->originals[RT_IPC_ASYNC(kIpcWrite)];
+            original.watch_close = resident->originals[RT_IPC_ASYNC(kIpcClose)];
             original.open = resident->originals[RT_IPC_SYNC(kIpcOpen)];
             original.close = resident->originals[RT_IPC_SYNC(kIpcClose)];
             original.write = resident->originals[RT_IPC_SYNC(kIpcWrite)];
@@ -2501,12 +2505,32 @@ void install_game_extras(GameExtras& extras) {
             logf("Wii netplay: a cheat changes, or may change, the game's wait for the graphics chip, so it stays on "
                  "the shared clock\n");
         }
+        // The beat in Poserobics takes two functions that only work together.
+        // A cheat over part of either, maybe behind a condition that differs
+        // between the consoles, would leave half of the change on one of
+        // them, so all leave both functions alone (CodeRabbit on #974).
+        if (wiinet.sequence_position != 0 &&
+            (codes_write_over(g_installed_list, g_installed_list_bytes, wiinet.sequence_position,
+                              sizeof(SequencePatch::position)) ||
+             codes_write_over(g_installed_list, g_installed_list_bytes,
+                              wiinet.sequence_position + kSequenceDetachOffset, sizeof(SequencePatch::detach)))) {
+            wiinet.sequence_left = true;
+            logf("Wii netplay: a cheat changes, or may change, the music code for Poserobics, so its beat follows each "
+                 "console's own music and the game can split there. Turn that cheat off on every console to avoid it\n");
+        }
         std::string why;
         if (!install_wiinet_hook(extras.wiinet, extras.ledger, why)) {
             logf("Wii netplay: off: %s\n", why.c_str());
-        } else if (extras.fault.watches_freezes &&
-                   !install_freeze_watch(extras.fault, wiinet.os_get_time, wiinet.freeze_watch, extras.ledger, why)) {
-            logf("Game crashes: a freeze in RiftPlay is not recorded: %s\n", why.c_str());
+        } else if (g_extras.watch_file_ready) {
+            // The SD card is already gone. Record which hooks actually
+            // went in, including failures after the last line of boot.log.
+            const auto status = install_freeze_watch(extras.fault, wiinet, extras.ledger);
+            alignas(32) std::uint32_t marker[8] = {RTFAULT_WATCH_MARK, status};
+            const s32 fd = IOS_Open(RTFAULT_WATCH_PATH, 2);
+            if (fd >= 0) {
+                IOS_Write(fd, marker, sizeof(marker));
+                IOS_Close(fd);
+            }
         }
     }
 }
@@ -2958,11 +2982,34 @@ void set_sound_rate_for_netplay() {
     AUDIO_SetDSPSampleRate(AI_SAMPLERATE_32KHZ);
 }
 
+// private_mem2_floor for this launch, as its memory stands now.
+std::uint32_t state_floor_at_mem2_top() {
+    std::uint32_t plugin_lo = 0;
+    std::uint32_t plugin_hi = 0;
+    if (!plugin::ArenaRange(plugin_lo, plugin_hi)) plugin_hi = 0;
+    const std::uint32_t loader_live_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
+    const std::uint32_t loader_arena_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+    const std::uint32_t floor = private_mem2_floor(read32(0x80003128), loader_arena_end, loader_live_end, plugin_hi);
+    // The state goes into what was the loader's arena, below a loaded plugin
+    // too: the loader's heap stops below it from here on, so a big patch that
+    // needs more memory ends the launch with a message instead of overwriting
+    // the state.
+    if (floor < loader_arena_end) {
+        SYS_SetArena2Hi(reinterpret_cast<void*>(floor));
+        logf("Memory: this game's MEM2 ends where RiftWii's does, so RiftWii's heap now ends at 0x%08x\n",
+             static_cast<unsigned>(floor));
+    }
+    return floor;
+}
+
 // The part of the boot that can run without the mounted SD card or log.
 // Returns only on failure.
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
                         const DlcOptions& dlc, const RvzResidentOptions& rvz, WiinetSession& wiinet,
                         std::uint32_t required, FileDeviceOffReason file_device_off, std::string& error) {
+    // Before state_floor_at_mem2_top lowers it: a pack may still write to the
+    // memory between, except where the launch keeps something.
+    const std::uint32_t first_arena2_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
@@ -3924,12 +3971,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             if (clears_mem1_top || code_build) ro.mem1_veneers = kCodeVeneers;
             ro.mem2_top = true;
             if (keeps_mem2_bottom) {
-                std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-                if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
-                    const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
-                    floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
-                }
-                ro.mem2_floor = std::max(kGameMem2BottomEnd, floor);
+                ro.mem2_floor = state_floor_at_mem2_top();
             }
         } else if (runtime_jumps_at_arena_top) {
             ro.veneers_at_arena_top = true;
@@ -4125,12 +4167,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     extras_context.code_build_crash_logs = extras_context.code_mods_on && g_extras.code_build_crash_logs;
     extras_context.clears_mem1_top = clears_mem1_top;
     if (keeps_mem2_bottom) {
-        std::uint32_t floor = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
-        if (std::uint32_t plugin_lo = 0, plugin_hi = 0; plugin::ArenaRange(plugin_lo, plugin_hi)) {
-            const std::uint32_t loader_live_hi = reinterpret_cast<std::uint32_t>(SYS_GetArena2Lo()) + 0x40000u;
-            floor = read32(0x80003128) <= plugin_hi ? loader_live_hi : std::max(floor, plugin_hi);
-        }
-        extras_context.state_top_floor = std::max(kGameMem2BottomEnd, floor);
+        extras_context.state_top_floor = state_floor_at_mem2_top();
     }
     extras_context.runs_no_mem2_code = runs_no_mem2_code;
     extras_context.pad_place = pad_place;
@@ -4321,7 +4358,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             exclusions.push_back(MemoryRegion{resident.data_base, resident.data_bytes});
             exclusions.push_back(MemoryRegion{resident.stage_base, kMem2End - resident.stage_base});
         } else {
-            const std::uint32_t arena2_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+            const std::uint32_t arena2_end =
+                std::max(first_arena2_end, reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
             writable.push_back(MemoryRegion{kMem2Start, arena2_end > kMem2Start ? arena2_end - kMem2Start : 0});
         }
         if (return_stub != 0) exclusions.push_back(MemoryRegion{return_stub, 32});
@@ -5836,6 +5874,20 @@ static NetGameSettings netplay_host_settings(const DiscProbe& probe) {
     return out;
 }
 
+// A new file for the freeze watch. One that holds a report the next start
+// still has to read stays as it is. Without a report (at most the 32-byte note
+// that the watch was installed) it is left over from a launch that failed.
+static bool make_watch_file() {
+    const s32 old = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
+    if (old >= 0) {
+        static fstats stats ATTRIBUTE_ALIGN(32) = {};
+        const bool has_report = ISFS_GetFileStats(old, &stats) < 0 || stats.file_length > 32;
+        ISFS_Close(old);
+        if (has_report || ISFS_Delete(RTFAULT_WATCH_PATH) < 0) return false;
+    }
+    return ISFS_CreateFile(RTFAULT_WATCH_PATH, 0, 3, 3, 3) == 0;
+}
+
 // A guest or watcher gives its game the host's language and TV shape,
 // over its own choices, and says when the picture won't fit its TV.
 static void take_netplay_host_settings(const NetGameSettings& host) {
@@ -6227,10 +6279,13 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         const NetPackCheck packs(pack_list, wiinet_cfg.local_port);
         if (!open_wiinet_session(wiinet_cfg, packs, wiinet, error)) return false;
         wiinet.pack_files = std::move(effective.netplay_media);
+        g_extras.watch_file_ready = false;
         // Leave only a single open/write/close for the game's exit hook.
         if (NandOpen() >= 0) {
             ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);
             ISFS_CreateFile(WNET_STATS_PATH, 0, 3, 3, 3);
+            if (game_records_freezes(g_extras.game_id) && g_extras.crash_logs)
+                g_extras.watch_file_ready = make_watch_file();
             NandClose();
         }
         if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);

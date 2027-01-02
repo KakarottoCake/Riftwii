@@ -38,6 +38,7 @@
 #include "restart.hpp"
 #include "riftwii/checkedalloc.hpp"
 #include "riftwii/gamefault.hpp"
+#include "rtfault.h"
 #include "riftwii/gccrash.hpp"
 #include "riftwii/http.hpp"
 #include "riftwii/problemreport.hpp"
@@ -375,6 +376,13 @@ bool gather(const std::string& reason, std::size_t limit, std::string& report) {
     parts.push_back(file_part(kCrashFile));
     parts.push_back(file_part(kGameCrashFile));
     parts.push_back(file_part(kWpadLogFile));
+    // ProMote and PadMote (Wii U plugins that turn the GamePad and the Wii U
+    // Pro Controller into Wii Remotes) write these, mostly when a part of
+    // them could not be set up.
+    for (const char* path : {"sd:/wiiu/promote.log", "sd:/wiiu/padmote.log"}) {
+        const ReportPart plugin_log = file_part(path);
+        if (plugin_log.found) parts.push_back(plugin_log);
+    }
     const ReportPart boot = file_part("sd:/riftwii/boot.log");
     parts.push_back(boot);
     if (boot.text.find("CTGP-R channel: starting ") != std::string::npos)
@@ -821,30 +829,81 @@ void ImportNetplayWaits() {
     NandClose();
 }
 
-void ImportGameCrash() {
-    if (import_gc_crash()) return;
+static void delete_record(const char* path) {
     if (NandOpen() < 0) return;
+    ISFS_Delete(path);
+    NandClose();
+}
+
+// The freeze watch's report as text, which then stays in the Wii's memory
+// until it is saved. Empty without a report; such a file is deleted here.
+static std::string read_freeze_watch() {
+    if (NandOpen() < 0) return {};
+    const s32 fd = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
+    if (fd < 0) {
+        NandClose();
+        return {};
+    }
+    alignas(32) static rtfault_snapshot snapshot;
+    const s32 got = ISFS_Read(fd, &snapshot, sizeof(snapshot));
+    ISFS_Close(fd);
+    NandClose();
+    std::string text, error;
+    if (got == 0) {
+        logf("RiftPlay: the last game left no confirmation that the freeze watch was installed.\n");
+    } else if (got == 32 && snapshot.record.magic == RTFAULT_WATCH_MARK) {
+        const auto status = snapshot.record.version;
+        logf("RiftPlay: %s\n", freeze_watch_status(status));
+    } else if (got == static_cast<s32>(sizeof(snapshot)) && snapshot.record.exception == RTFAULT_FREEZE &&
+               describe_game_fault(reinterpret_cast<const u8*>(&snapshot), sizeof(snapshot), text, error)) {
+        logf("RiftPlay: the last game's freeze watch was installed and saved a snapshot.\n");
+        return text;
+    } else {
+        // Left there, it would also keep the next freeze from being recorded.
+        logf("RiftPlay: the freeze watch left an unreadable record (read %d); deleted.\n", static_cast<int>(got));
+    }
+    delete_record(RTFAULT_WATCH_PATH);
+    return {};
+}
+
+// The same for the record of a game's crash.
+static std::string read_crash_record() {
+    if (NandOpen() < 0) return {};
     static u8 record[512] ATTRIBUTE_ALIGN(32);
     const s32 fd = ISFS_Open(kGameCrashRecord, ISFS_OPEN_READ);
     if (fd < 0) {
         NandClose();
-        return;
+        return {};
     }
     const s32 got = ISFS_Read(fd, record, sizeof(record));
     ISFS_Close(fd);
     // /dev/fs is not kept open: an IOS reload with it open damages the heap.
     NandClose();
     std::string text, error;
-    if (got < 0 || !describe_game_fault(record, static_cast<std::size_t>(got), text, error)) {
-        logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
-    } else if (!save_game_crash(text, nullptr)) {
+    if (got >= 0 && describe_game_fault(record, static_cast<std::size_t>(got), text, error)) return text;
+    logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
+    delete_record(kGameCrashRecord);
+    return {};
+}
+
+void ImportGameCrash() {
+    // A report that waits here comes with the next start.
+    if (import_gc_crash()) return;
+    const std::string frozen = read_freeze_watch();
+    const std::string crashed = read_crash_record();
+    if (frozen.empty() && crashed.empty()) return;
+    // A game can stand still and then crash. Both go into the one file
+    // together, and leave the Wii's memory only once they are in it.
+    std::string text = frozen;
+    if (!frozen.empty() && !crashed.empty()) text += "\nAfter that the game crashed:\n\n";
+    text += crashed;
+    if (!save_game_crash(text, crashed.empty() ? "the freeze watch" : nullptr)) {
         // The only copy: a tester's freeze may take a long evening to get.
         logf("Game crash: the record stays in the Wii's memory for the next start\n");
         return;
     }
-    if (NandOpen() < 0) return;
-    ISFS_Delete(kGameCrashRecord);
-    NandClose();
+    if (!frozen.empty()) delete_record(RTFAULT_WATCH_PATH);
+    if (!crashed.empty()) delete_record(kGameCrashRecord);
 }
 
 void ImportWpadLog() {
