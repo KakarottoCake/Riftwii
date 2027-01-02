@@ -4317,8 +4317,20 @@ msgstr "ほかのアプリをインストール中です。終わってからも
 msgid "Get more mods..."
 msgstr "MODをさらに入手..."
 
-msgid "Riivolution mods for this game from GameBanana: pick one and it is put on the SD card."
-msgstr "GameBananaにあるこのゲームのRiivolution MOD。選ぶとSDカードに入ります。"
+msgid "Could not check free space."
+msgstr "空き容量を確認できません。"
+
+msgid "Connect a FAT32 USB drive and rescan in Home."
+msgstr "FAT32のUSBを接続してホームで再検索してください。"
+
+msgid "Download mods for this game from GameBanana to SD or USB."
+msgstr "このゲームのMODをGameBananaからSDかUSBにダウンロードします。"
+
+msgid "Make {1} of room on this drive and try again."
+msgstr "このドライブに{1}の空きを作って再試行してください。"
+
+msgid "Could not write to this drive."
+msgstr "このドライブに書き込めません。"
 
 msgid "Mods for {1}"
 msgstr "{1}のMOD"
@@ -4332,8 +4344,8 @@ msgstr "MODの一覧を取得できませんでした: {1}"
 msgid "GameBanana has no Riivolution mods for this game yet."
 msgstr "GameBananaにはこのゲームのRiivolution MODがまだありません。"
 
-msgid "This mod is on the SD card already, not put there from here. Version {1} replaces its XML and the files in its folders."
-msgstr "このMODはここから入れたものではなく、すでにSDカードにあります。バージョン{1}がXMLとフォルダ内のファイルを置き換えます。"
+msgid "Version {1} replaces this mod's XML and the files in its folders."
+msgstr "バージョン{1}がこのMODのXMLとフォルダ内のファイルを置き換えます。"
 
 msgid "Installed. It is on this game's Mods page."
 msgstr "入りました。このゲームのMODページにあります。"

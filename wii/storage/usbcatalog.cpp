@@ -306,6 +306,7 @@ bool picked_read_once(sec_t sector, sec_t count, void* out) {
     return true;
 }
 bool picked_write(sec_t sector, sec_t count, const void* in) {
+    UsbLocked locked;
     if (!g_picked.open || g_picked.sector_bytes == 0) return false;
     const auto* src = static_cast<const std::uint8_t*>(in);
     const u32 per = kPickedBounce / g_picked.sector_bytes;
@@ -344,6 +345,13 @@ bool usb_read_sectors(sec_t sector, sec_t count, void* out) {
 }
 const DISC_INTERFACE kPickedIo = {DEVICE_TYPE_WII_USB, FEATURE_MEDIUM_CANREAD | FEATURE_MEDIUM_CANWRITE | FEATURE_WII_USB,
                                   picked_yes, picked_yes, usb_read_sectors, picked_write, picked_yes, picked_shutdown};
+
+// The default driver shares the device with raw reads too. Never retry a
+// failed write on a device that may have been unplugged and replaced.
+bool usb_write_sectors(sec_t sector, sec_t count, const void* in) {
+    UsbLocked locked;
+    return __io_usbstorage.writeSectors(sector, count, in);
+}
 
 // libfat's usb: goes through the same retry.
 DISC_INTERFACE g_usb_io;
@@ -861,6 +869,7 @@ bool ensure_usb(std::string& error) {
         logf("USB: mounting\n");
         g_usb_io = g_picked.open ? kPickedIo : __io_usbstorage;
         g_usb_io.readSectors = usb_read_sectors;
+        if (!g_picked.open) g_usb_io.writeSectors = usb_write_sectors;
         g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
         if (!g_libfat_mounted) logf("USB: libfat cannot mount it (not FAT32); reading it raw\n");
     }
@@ -2355,6 +2364,40 @@ bool refresh_usb_file_views(std::string& error) {
 }
 
 }  // namespace
+
+bool ModDrive::Open() {
+    UsbLocked locked;
+    if (Settings().usb_games == "off" || !g_raw_mounted || !g_libfat_mounted) return false;
+    const ImageVolume* primary = find_image_volume(g_usb_volumes, "usb:/");
+    if (!primary || std::strcmp(primary->kind(), "FAT32") != 0) return false;
+    for (const auto& part : g_usb_volumes) {
+        if (part.volume.get() != primary || part.lba > 0xFFFFFFFFull) continue;
+        // Like rwcheat, never have two independent libfat caches writing
+        // one volume. Its automatic choice need not be the menu's usb:/.
+        fatUnmount("usb:");
+        g_libfat_mounted = false;
+        mounted = fatMount("rwmods", &g_usb_io, static_cast<sec_t>(part.lba), 8, 64);
+        if (!mounted) g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+        return mounted;
+    }
+    return false;
+}
+
+bool ModDrive::Close(bool touched, std::string& error) {
+    if (!mounted) return true;
+    UsbLocked locked;
+    fatUnmount("rwmods:");
+    mounted = false;
+    g_libfat_mounted = fatMountSimple("usb", &g_usb_io);
+    // Browsing and SD installs leave the raw USB views current. Even
+    // a failed USB install can change directory entries during rollback.
+    if (touched && !refresh_usb_file_views(error)) return false;
+    if (!g_libfat_mounted) {
+        error = "RiftWii could not reopen the USB drive after closing the mod store.";
+        return false;
+    }
+    return true;
+}
 
 bool delete_usb_image_files(const std::vector<std::string>& paths, const std::string& empty_folder,
                             std::string& error, std::vector<std::string>* remaining) {

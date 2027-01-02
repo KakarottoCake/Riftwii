@@ -219,6 +219,14 @@ bool usb_volume_ready();
 // Whether libfat has a FAT32 partition of the USB drive mounted as usb:/,
 // the only kind the menu writes to. An NTFS drive is read but not mounted.
 bool usb_fat32_mounted();
+
+// A short-lived writer for the exact partition the pack scanner calls usb:/.
+// The caller finishes any scan first, and joins the store worker before Close.
+struct ModDrive {
+    bool Open();
+    bool Close(bool touched, std::string& error);
+    bool mounted = false;
+};
 // Removes checked image paths from their exact FAT32 partition, including
 // numbered partitions. Never falls back to another mounted partition.
 bool delete_usb_image_files(const std::vector<std::string>& paths, const std::string& empty_folder,

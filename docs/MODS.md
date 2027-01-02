@@ -1,9 +1,21 @@
 # Riivolution mods from GameBanana
 
 A Wii game's **Mods** page has **Get more mods...**. It opens the Rift
-Store on the Riivolution mods GameBanana has for that game. Pick one, press
-Install, and it goes on the SD card; back on the Mods page it is listed and
-switched on. Mods packed as 7z or rar can't be unpacked on the Wii: they
+Store on the Riivolution mods GameBanana has for that game. Open a new mod
+and press **−** or select the drive below its icon to switch between SD and
+a FAT32 USB drive. Choose **Install**. Each new download starts with SD
+selected. The download, unpacked files and store's file list stay together
+on the chosen drive. The store never retries on the other drive.
+
+Back on **Mods**, new mods are switched on. The drive appears before each
+local mod's name. If the same XML is in the same folder on both drives,
+switching on one copy turns the other off. Different mods can still run
+together from both drives. Updates and replacements stay with the installed
+copy. If both copies exist, the store shows both on the list and keeps its
+usual SD action on the details page. Choosing which copy to play on the
+Mods page does not move any files.
+
+Mods packed as 7z or rar can't be unpacked on the Wii: they
 show **Get it on a PC**, with a QR code to the mod's GameBanana page.
 
 GameBanana's mods are downloaded from GameBanana's own servers; RiftWii
@@ -22,8 +34,8 @@ to add one.
 
 Packs copied by hand can use **Settings > Drives > Pack folder** to choose
 another XML folder on SD or USB. It is read after the usual folders; **Use
-default folders** clears that choice. The store still installs into
-`sd:/riivolution`, which RiftWii always reads. Choices, shared config files
+default folders** clears that choice. The store installs the XML into
+`riivolution/` on the selected drive. Choices, shared config files
 and saves stay on SD. The pack's own XML still decides where its files are,
 relative to the XML or to the top of its drive.
 
@@ -74,7 +86,7 @@ parser (`src/net/applist.cpp`), with `"kind": "mod"` and these fields:
 | `program` | The mod's XML on the card, `riivolution/<name>.xml`. The mod counts as installed while it is there. |
 | `root` | The folder in the archive that holds `riivolution/` (`"Beta v1/"`), or absent for the archive's top. The install rules are under it; nothing outside it is installed. |
 | `install` | `riivolution/` to `riivolution/`, and each of the pack's folders to itself at the card's root. |
-| `data_folders` | The pack's folders: removing the mod asks before deleting them whole. |
+| `data_folders` | The pack's folders. On SD, the store asks before deleting them whole. USB keeps unlisted files. |
 | `page` | The mod's GameBanana page. |
 | `download.url` | `https://gamebanana.com/dl/<file id>`, which redirects to GameBanana's file servers. |
 
@@ -107,7 +119,7 @@ keeps the saves it redirects, which the store never writes.
 
 A removal deletes the files the store put there that nobody changed since.
 Two exceptions: when the store's note of the install has no file list (an
-older note), it deletes the mod's XML whatever its state; and when the
+older note), it deletes the mod's XML whatever its state; and on SD, when the
 player then also answers **Remove them** to the question about the mod's
 folders, those folders are deleted whole, with everything in them.
 

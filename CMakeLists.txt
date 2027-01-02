@@ -659,6 +659,7 @@ if(BUILD_TESTING)
         dnsquery
         applist
         appcatalog
+        moddrive
         httpchunk
         foldernames
         homelist
@@ -848,6 +849,12 @@ if(BUILD_TESTING)
     )
         add_executable(${suite}_tests tests/${suite}_tests.cpp)
         target_link_libraries(${suite}_tests PRIVATE riftwii)
+        if(suite STREQUAL "moddrive")
+            target_sources(moddrive_tests PRIVATE plugins/appstore/storedata.cpp)
+            target_include_directories(moddrive_tests PRIVATE plugins/common)
+            target_compile_definitions(moddrive_tests PRIVATE _POSIX_C_SOURCE=200809L)
+            target_link_libraries(moddrive_tests PRIVATE ZLIB::ZLIB)
+        endif()
         if(suite STREQUAL "netcrypt")
             target_include_directories(netcrypt_tests PRIVATE runtime runtime/gc vendor-bearssl/inc vendor-bearssl/src
                 plugins/netplay plugins/common)

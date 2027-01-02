@@ -96,6 +96,8 @@ namespace {
 // crashed on a Wii U). Lines after this stay in memory.
 void UnmountDrives() {
     riftwii::wii::LogClose();
+    // Power can be pressed in the mod store, before it restores usb:.
+    fatUnmount("rwmods:");
     fatUnmount("sd:");
     fatUnmount("usb:");
 }

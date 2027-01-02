@@ -20,9 +20,16 @@
 namespace riftwii::appstore {
 namespace {
 
-// Where the store keeps its notes and its download while it unpacks it.
-constexpr const char* kStoreFolder = "sd:/riftwii/apps";
-constexpr const char* kDownloadFile = "sd:/riftwii/apps/download.tmp";
+// Rename is local to a volume. The download, staged files, backups and
+// install note must all stay on the same drive as the finished mod.
+struct Drive {
+    const char* root;
+    const char* folder;
+    const char* download;
+    const char* backup;
+};
+constexpr Drive kSd{"sd:/", "sd:/riftwii/apps", "sd:/riftwii/apps/download.tmp", "sd:/riftwii/apps/backup"};
+constexpr Drive kUsb{"rwmods:/", "rwmods:/riftwii/apps", "rwmods:/riftwii/apps/download.tmp", "rwmods:/riftwii/apps/backup"};
 // The list's answer: the list and its HTTP headers.
 constexpr std::size_t kListBufferBytes = kAppListMaxBytes + (64u << 10);
 constexpr std::size_t kIconBufferBytes = kAppIconMaxBytes + (64u << 10);
@@ -78,14 +85,16 @@ bool RemoveTree(const std::string& folder, int depth = 0) {
     return Host().remove_path(folder.c_str()) == 0;
 }
 
-std::string RecordPath(const AppListing& app) { return std::string(kStoreFolder) + "/" + app.id + ".txt"; }
+std::string RecordPath(const AppListing& app, const Drive& drive) {
+    return std::string(drive.folder) + "/" + app.id + ".txt";
+}
 
 // The store's note of `app`, read whole. Unreadable is kept apart from
 // Absent: a note that is there but cannot be read (a short read, no
 // memory, damaged text) must not make the app's files look like no one's.
 enum class Note { Absent, Read, Unreadable };
-Note ReadRecord(const AppListing& app, AppRecord& record) {
-    const std::string path = RecordPath(app);
+Note ReadRecord(const Drive& drive, const AppListing& app, AppRecord& record) {
+    const std::string path = RecordPath(app, drive);
     rwp_path_info info;
     if (Host().path_info(path.c_str(), &info) != 0) return Note::Absent;
     if (info.is_directory || info.size == 0 || info.size > kAppRecordMaxBytes) return Note::Unreadable;
@@ -150,8 +159,8 @@ bool FileCrc(const std::string& path, std::uint32_t& crc) {
 }
 
 // What is at `card_path` ("apps/x/boot.dol") against the note's `recorded`.
-AppFileOnCard OnCard(const std::string& card_path, const AppRecordFile* recorded) {
-    const std::string full = "sd:/" + card_path;
+AppFileOnCard OnCard(const Drive& drive, const std::string& card_path, const AppRecordFile* recorded) {
+    const std::string full = drive.root + card_path;
     rwp_path_info info;
     if (Host().path_info(full.c_str(), &info) != 0) return AppFileOnCard::Absent;
     if (info.is_directory || recorded == nullptr) return AppFileOnCard::NotOurs;
@@ -179,14 +188,14 @@ std::string AppTop(const AppListing& app, const std::string& card_path) {
 
 // The folders above a removed file, as far as the app's top folder, each
 // gone if it is now empty (remove_path takes only an empty one).
-void PruneEmpty(const std::string& card_path, const std::string& top) {
+void PruneEmpty(const Drive& drive, const std::string& card_path, const std::string& top) {
     std::string folder = card_path;
     while (true) {
         const std::size_t slash = folder.rfind('/');
         if (slash == std::string::npos) return;
         folder.resize(slash);
         if (folder.size() < top.size()) return;
-        if (Host().remove_path(("sd:/" + folder).c_str()) != 0) return;
+        if (Host().remove_path((drive.root + folder).c_str()) != 0) return;
     }
 }
 
@@ -202,13 +211,12 @@ struct Move {
 
 // Where the old files wait while the new ones go in: the store's own
 // folder, under names no app uses, never next to the player's files.
-constexpr const char* kBackupFolder = "sd:/riftwii/apps/backup";
 
 // A name in the backup folder that is not taken: a backup left by an
 // earlier failed install is someone's only copy, so it is never replaced.
-std::string FreeBackupName(const std::string& id, std::size_t& next) {
+std::string FreeBackupName(const Drive& drive, const std::string& id, std::size_t& next) {
     for (;; ++next) {
-        const std::string name = std::string(kBackupFolder) + "/" + id + "-" + std::to_string(next) + ".bak";
+        const std::string name = std::string(drive.backup) + "/" + id + "-" + std::to_string(next) + ".bak";
         if (!Exists(name)) {
             ++next;
             return name;
@@ -221,11 +229,12 @@ std::string FreeBackupName(const std::string& id, std::size_t& next) {
 // app is the old version or the new one, never a mix. A fresh install that
 // fails leaves no folder behind. Returns "" or why it failed; when an old
 // file could not be put back, the reason says where it is.
-std::string Commit(const std::vector<Move>& moves, const std::string& own, const std::string& id) {
+std::string Commit(const Drive& drive, const std::vector<Move>& moves, const std::string& own,
+                   const std::string& id) {
     const bool fresh = !IsFolder(own);
     std::vector<std::string> backups;
     std::size_t next = 0;
-    bool ok = MakeParents(std::string(kBackupFolder) + "/");
+    bool ok = MakeParents(std::string(drive.backup) + "/");
     for (std::size_t i = 0; ok && i < moves.size(); ++i) {
         const Move& move = moves[i];
         std::string backup;
@@ -234,7 +243,7 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
             break;
         }
         if (Exists(move.target)) {
-            backup = FreeBackupName(id, next);
+            backup = FreeBackupName(drive, id, next);
             if (Host().rename_path(move.target.c_str(), backup.c_str()) != 0) {
                 ok = false;
                 break;
@@ -280,7 +289,7 @@ std::string Commit(const std::vector<Move>& moves, const std::string& own, const
     std::string why = "the app's files could not be put in place";
     if (new_left.empty() && !old_left) return why + "; the old ones were put back";
     if (!new_left.empty()) why += "; some new files could not be removed, such as " + new_left;
-    if (old_left) why += std::string("; some old files could not be put back: they are in ") + kBackupFolder;
+    if (old_left) why += std::string("; some old files could not be put back: they are in ") + drive.backup;
     return why;
 }
 
@@ -453,13 +462,19 @@ void Store::Refresh(std::size_t index) {
     const AppListing& app = *apps[index].listing;
     // Installed means its program is there: a folder left with only its
     // settings (a removal that kept them) is not. A mod's is its XML.
-    const std::string own = std::string("sd:/apps/") + app.id;
-    const bool program = app.mod ? Exists(std::string("sd:/") + app.program)
-                                 : Exists(own + "/boot.dol") || Exists(own + "/boot.elf");
+    App& entry = apps[index];
+    entry.on_sd = app.mod && Exists(std::string(kSd.root) + app.program);
+    entry.on_usb = app.mod && usb_free_kib && Exists(std::string(kUsb.root) + app.program);
+    const Drive& drive = entry.UsbOnly() ? kUsb : kSd;
+    bool program = entry.on_sd || entry.on_usb;
+    if (!app.mod) {
+        const std::string own = std::string("sd:/apps/") + app.id;
+        program = Exists(own + "/boot.dol") || Exists(own + "/boot.elf");
+    }
     // The note's start is enough here: its version and checksum come first
     // (a file line cut off at the end is left out).
     char text[512];
-    const std::string record_path = RecordPath(app);
+    const std::string record_path = RecordPath(app, drive);
     const std::int32_t read = Host().file_read(record_path.c_str(), 0, text, sizeof(text) - 1);
     AppRecord record;
     bool has_record = false;
@@ -483,7 +498,7 @@ std::size_t Store::UpdateCount() const {
     return count;
 }
 
-bool Store::StartOrQueue(Job job, std::size_t index) {
+bool Store::StartOrQueue(Job job, std::size_t index, bool to_usb) {
     // Another install or a removal runs: one at a time, the player waits.
     if (job_ == Job::Install || job_ == Job::Remove || job_ == Job::RemoveData || queued_job_ != Job::None) return false;
     // A removal has no steps to count, and an earlier install's last one
@@ -492,15 +507,21 @@ bool Store::StartOrQueue(Job job, std::size_t index) {
     else progress.SetStage(InstallStage::Finish);
     // An icon or the list may still be downloading (or RiftWii's own
     // network work): this waits for it and starts next (Pump).
+    install_usb_ = to_usb;
     queued_job_ = job;
     queued_index_ = index;
     Pump();
     return true;
 }
 
-bool Store::StartInstall(std::size_t index) {
+bool Store::StartInstall(std::size_t index, bool to_usb) {
     if (index >= apps.size() || !app_installable(*apps[index].listing)) return false;
-    return StartOrQueue(Job::Install, index);
+    // Only new mods have a choice. Updates and replacements stay with
+    // the installed copy. With both present the original SD action wins.
+    const App& app = apps[index];
+    if (app.on_sd || app.on_usb) to_usb = app.UsbOnly();
+    if (to_usb && (!app.listing->mod || !usb_free_kib)) return false;
+    return StartOrQueue(Job::Install, index, to_usb);
 }
 
 bool Store::StartRemove(std::size_t index) {
@@ -545,8 +566,8 @@ void Store::Shutdown() {
 void Store::RunList() {
     // What a power cut in the middle of an install left: its download and
     // its staged files. Backups are kept: they may be someone's only copy.
-    Host().remove_path(kDownloadFile);
-    const std::string staging = std::string(kStoreFolder) + "/staging";
+    Host().remove_path(kSd.download);
+    const std::string staging = std::string(kSd.folder) + "/staging";
     if (IsFolder(staging)) {
         RemoveTree(staging);
         Host().log("removed the staged files of an install that did not finish");
@@ -598,10 +619,12 @@ void Store::RunIcon() {
 void Store::RunInstall() {
     const AppListing& app = *apps[job_index_].listing;
     char error[200] = "";
-    const std::string own = std::string("sd:/apps/") + app.id;
-    const std::string staging = std::string(kStoreFolder) + "/staging";
+    if (install_usb_) usb_touched = true;
+    const Drive& drive = install_usb_ ? kUsb : kSd;
+    const std::string own = std::string(drive.root) + "apps/" + app.id;
+    const std::string staging = std::string(drive.folder) + "/staging";
     const auto clean_up = [&] {
-        Host().remove_path(kDownloadFile);
+        Host().remove_path(drive.download);
         if (IsFolder(staging)) RemoveTree(staging);
     };
     // `why` is shown to the player; `logged`, when given, goes to the log
@@ -616,18 +639,24 @@ void Store::RunInstall() {
     };
     if (!Host().net_ready(error, sizeof(error))) return fail(error);
     clean_up();
-    if (!MakeParents(staging + "/")) return fail("the SD card's riftwii folder could not be written");
+    if (!MakeParents(staging + "/")) return fail(tr("Could not write to this drive."));
 
     // Room for the download and its unpacked files side by side (an
     // update's old files are moved, not copied), and a megabyte to spare:
     // said now, not as a failed write halfway through.
     const std::uint64_t needed = static_cast<std::uint64_t>(app.size) + app.unpacked_size + 1024u * 1024u;
     std::uint32_t free_kib = 0;
-    if (RWP_HOST_HAS(&Host(), sd_free_kib) && Host().sd_free_kib(&free_kib) == 0) {
-        Host().log("%s needs %u KiB on the SD card, %u KiB are free", app.id, static_cast<unsigned>(needed / 1024u),
+    const auto sd_space = RWP_HOST_HAS(&Host(), sd_free_kib) ? Host().sd_free_kib : nullptr;
+    const auto space = install_usb_ ? usb_free_kib : sd_space;
+    const bool known_space = space && space(&free_kib) == 0;
+    if (!known_space && install_usb_) return fail(tr("Could not check free space."));
+    if (known_space) {
+        Host().log("%s needs %u KiB on %s, %u KiB are free", app.id, static_cast<unsigned>(needed / 1024u),
+                   install_usb_ ? "USB" : "SD",
                    static_cast<unsigned>(free_kib));
         if (static_cast<std::uint64_t>(free_kib) * 1024u < needed) {
             const std::uint64_t missing = needed - static_cast<std::uint64_t>(free_kib) * 1024u;
+            if (install_usb_) return fail(tr("Make {1} of room on this drive and try again.", SizeText(missing)));
             return fail(tr("The SD card is too full. Make {1} of room and try again.", SizeText(missing)),
                         "the SD card is too full");
         }
@@ -637,7 +666,7 @@ void Store::RunInstall() {
     progress.SetStage(InstallStage::Download);
     std::uint8_t digest[32];
     const auto downloaded = [](std::uint32_t done, void* arg) { static_cast<Store*>(arg)->progress.SetDone(done); };
-    if (!Host().http_download(app.url, kDownloadFile, app.size, digest, downloaded, this, error, sizeof(error)))
+    if (!Host().http_download(app.url, drive.download, app.size, digest, downloaded, this, error, sizeof(error)))
         return fail(Stopped() ? "stopped" : error);
     progress.SetStage(InstallStage::Check);
     if (hex_bytes(digest, sizeof(digest)) != app.sha256)
@@ -651,15 +680,15 @@ void Store::RunInstall() {
     if (app.format == AppFormat::Dol) {
         progress.Set(InstallStage::Unpack, 0, 1);
         std::uint32_t crc = 0;
-        if (!FileCrc(kDownloadFile, crc)) return fail("the download could not be read back");
-        moves.push_back({kDownloadFile, own + "/boot.dol"});
+        if (!FileCrc(drive.download, crc)) return fail("the download could not be read back");
+        moves.push_back({drive.download, own + "/boot.dol"});
         new_files.push_back({std::string("apps/") + app.id + "/boot.dol", app.size, crc});
         progress.Set(InstallStage::Unpack, 1, 1);
     } else {
-        FILE* zip = std::fopen(kDownloadFile, "rb");
+        FILE* zip = std::fopen(drive.download, "rb");
         if (!zip) return fail("the download could not be read back");
         rwp_path_info info;
-        Host().path_info(kDownloadFile, &info);
+        Host().path_info(drive.download, &info);
         const ZipReadAt read = [&](std::uint64_t offset, std::uint8_t* out, std::size_t bytes) {
             return fseeko(zip, static_cast<off_t>(offset), SEEK_SET) == 0 && std::fread(out, 1, bytes, zip) == bytes;
         };
@@ -678,7 +707,7 @@ void Store::RunInstall() {
             FILE* out = std::fopen(staged.c_str(), "wb");
             if (!out) {
                 std::fclose(zip);
-                return fail("a file could not be written to the SD card");
+                return fail(tr("Could not write to this drive."));
             }
             bool write_failed = false;
             // Stop is heard inside a file too, so a big one does not hold it up.
@@ -692,9 +721,9 @@ void Store::RunInstall() {
             if (Stopped() || !unpacked || !closed) {
                 std::fclose(zip);
                 if (Stopped()) return fail("stopped");
-                return fail(write_failed || !closed ? "the SD card could not be written (is it full?)" : why);
+                return fail(write_failed || !closed ? tr("Could not write to this drive.") : why);
             }
-            moves.push_back({staged, "sd:/" + plan[i].path});
+            moves.push_back({staged, drive.root + plan[i].path});
             new_files.push_back({plan[i].path, entries[plan[i].entry].unpacked_size, entries[plan[i].entry].crc});
             progress.SetDone(static_cast<std::uint32_t>(i + 1));
         }
@@ -706,19 +735,19 @@ void Store::RunInstall() {
     // in a data folder the store never put there, is kept
     // (app_install_replaces). The note lists what the store put there.
     AppRecord old_record;
-    const Note old_note = ReadRecord(app, old_record);
+    const Note old_note = ReadRecord(drive, app, old_record);
     if (old_note == Note::Unreadable)
         return fail("the store's note of this app could not be read, so nothing was changed",
-                    "its note in sd:/riftwii/apps could not be read");
+                    "its install note could not be read");
     const bool has_old = old_note == Note::Read;
     std::vector<Move> placed;
     std::vector<AppRecordFile> listed;
     for (std::size_t i = 0; i < moves.size(); ++i) {
         const std::string& path = new_files[i].path;
         const AppRecordFile* before = has_old ? app_record_find(old_record, path) : nullptr;
-        const AppFileOnCard on_card = OnCard(path, before);
+        const AppFileOnCard on_card = OnCard(drive, path, before);
         if (!app_install_replaces(app, path, on_card, has_old ? &old_record : nullptr)) {
-            Host().log("%s: kept sd:/%s (%s)", app.id, path.c_str(),
+            Host().log("%s: kept %s%s (%s)", app.id, drive.root, path.c_str(),
                        on_card == AppFileOnCard::Changed ? "changed since it was installed" : "not put there by the store");
             if (before != nullptr) listed.push_back(*before);
             continue;
@@ -744,14 +773,14 @@ void Store::RunInstall() {
     // The store's note, staged with the files: which file this is, for
     // updates, and what it put on the card.
     const std::string note_staged = staging + "/note.part";
-    if (!WriteText(note_staged, record)) return fail("the SD card could not be written (is it full?)");
-    moves.push_back({note_staged, RecordPath(app)});
+    if (!WriteText(note_staged, record)) return fail(tr("Could not write to this drive."));
+    moves.push_back({note_staged, RecordPath(app, drive)});
 
     // Stop and the move in race here; whichever takes the gate first wins.
     int expected = Running;
     if (!gate_.compare_exchange_strong(expected, Committing)) return fail("stopped");
     progress.SetStage(InstallStage::Finish);
-    const std::string not_placed = Commit(moves, own, app.id);
+    const std::string not_placed = Commit(drive, moves, own, app.id);
     if (!not_placed.empty()) return fail(not_placed);
     clean_up();
     progress.SetStage(InstallStage::Done);
@@ -761,15 +790,17 @@ void Store::RunInstall() {
 
 void Store::RunRemove() {
     const AppListing& app = *apps[job_index_].listing;
+    if (apps[job_index_].UsbOnly()) usb_touched = true;
+    const Drive& drive = apps[job_index_].UsbOnly() ? kUsb : kSd;
     // The files the store put on the card and nobody changed since; what
     // the app wrote (its saves, its settings) stays, and the player is
     // asked about it after (job_leftovers_).
     AppRecord record;
-    const Note note = ReadRecord(app, record);
+    const Note note = ReadRecord(drive, app, record);
     if (note == Note::Unreadable) {
         // Without it the store cannot tell its files from the app's saves.
         job_error_ = "the store's note of this app could not be read, so nothing was removed";
-        Host().log("%s was not removed: its note in sd:/riftwii/apps could not be read", app.id);
+        Host().log("%s was not removed: its install note could not be read", app.id);
         return;
     }
     const bool has_record = note == Note::Read;
@@ -777,41 +808,44 @@ void Store::RunRemove() {
     std::vector<AppRecordFile> kept;
     if (has_record) {
         for (const AppRecordFile& file : record.files) {
-            on_card.push_back(OnCard(file.path, &file));
+            on_card.push_back(OnCard(drive, file.path, &file));
             if (on_card.back() == AppFileOnCard::Changed) kept.push_back(file);
         }
     }
     std::string not_removed;
     for (const std::string& path : app_remove_files(app, has_record ? &record : nullptr, on_card)) {
         const std::string top = AppTop(app, path);
-        if (top.empty() || !Exists("sd:/" + path)) continue;
-        if (Host().remove_path(("sd:/" + path).c_str()) != 0) {
+        if (top.empty() || !Exists(drive.root + path)) continue;
+        if (Host().remove_path((drive.root + path).c_str()) != 0) {
             if (not_removed.empty()) not_removed = path;
             continue;
         }
-        PruneEmpty(path, top);
+        PruneEmpty(drive, path, top);
     }
     if (!not_removed.empty()) {
-        Host().log("%s: sd:/%s could not be removed", app.id, not_removed.c_str());
+        Host().log("%s: %s%s could not be removed", app.id, drive.root, not_removed.c_str());
         job_error_ = "some of its files could not be removed";
         return;
     }
     // What is left of the app: its own folder (settings it wrote there),
     // its data folders.
     job_leftovers_.clear();
-    if (IsFolder(std::string("sd:/apps/") + app.id)) job_leftovers_.push_back(std::string("sd:/apps/") + app.id);
+    if (!app.mod && IsFolder(std::string("sd:/apps/") + app.id))
+        job_leftovers_.push_back(std::string("sd:/apps/") + app.id);
     for (std::uint8_t i = 0; i < app.data_folder_count; ++i) {
-        const std::string data = std::string("sd:/") + app.data_folders[i];
+        const std::string data = std::string(drive.root) + app.data_folders[i];
         if (IsFolder(data) && HasEntries(data)) job_leftovers_.push_back(data);
     }
     if (job_leftovers_.empty()) {
-        Host().remove_path(RecordPath(app).c_str());
-    } else if (!ReplaceText(RecordPath(app), app_record_text(app, kept, true))) {
+        Host().remove_path(RecordPath(app, drive).c_str());
+    } else if (!ReplaceText(RecordPath(app, drive), app_record_text(app, kept, true))) {
         // The old note stays whole: a later install still tells the kept
         // files from its own by it.
         Host().log("%s: the note of its kept files could not be written; the old one stays", app.id);
     }
     Host().log("%s removed (%u folders of saves and settings left)", app.id, static_cast<unsigned>(job_leftovers_.size()));
+    // Never offer the SD-only "remove saves" step for a USB mod.
+    if (apps[job_index_].UsbOnly()) job_leftovers_.clear();
     job_ok_ = true;
 }
 
@@ -826,7 +860,7 @@ void Store::RunRemoveData() {
             return;
         }
     }
-    Host().remove_path(RecordPath(app).c_str());
+    Host().remove_path(RecordPath(app, kSd).c_str());
     Host().log("%s: its saves and settings were removed", app.id);
     job_ok_ = true;
 }
