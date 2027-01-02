@@ -4872,6 +4872,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool return_disabled = debug_off("returnto");
     const bool return_allowed = allow_game_patch(GamePatchKind::ReturnTo, "Return to RiftWii");
     const u64 return_to = !return_allowed || plain_code_build || return_disabled || options.ctgpr ? 0 : return_title();
+    // Put into the game's code only after the save states' own hooks.
+    if (state_requested) state_card.fingerprint.field(return_to);
     if (plain_code_build) logf("Return to: off: a code build starts without RiftWii's extras\n");
     // CTGP-R leaves through its own way back (its channel buttons start
     // RiftWii again, ctgplaunch.hpp), so the game's code is not patched.

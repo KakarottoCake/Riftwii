@@ -310,7 +310,7 @@ enum rtstate_log_result rtstate_remote_check(const struct rtstate_remote* live,
         (!restarted && live->generation != saved->generation)) return RTSTATE_REMOTE_CHANGED;
     /* With several players a connection must lead to the Remote it did at
      * the save, or the players would change places. */
-    if (restarted && players != 1 && !same_remotes) return RTSTATE_REMOTE_PLAYERS;
+    if (restarted && (players & (players - 1u)) && !same_remotes) return RTSTATE_REMOTE_PLAYERS;
     /* Within a continuous session the game keeps its player assignments.
      * Compare the player types separately from the unordered set of links. */
     for (i = 0; i < 4; ++i) {

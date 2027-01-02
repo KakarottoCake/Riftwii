@@ -392,6 +392,15 @@ void remote_sessions() {
     rtstate_remote_reply(&live, 1, input, sizeof(input));
     CHECK(live.links[0].route == saved.links[0].route);
     CHECK(rtstate_remote_check(&live, &saved, false, true, false) == RTSTATE_REMOTE_CHANGED);
+    // One player alone may be on any channel, after a restart too.
+    live = saved;
+    live.players = 4;
+    CHECK(rtstate_remote_check(&live, &live, true, false, false) == RTSTATE_FINISHED);
+    live.players = 5;
+    CHECK(rtstate_remote_check(&live, &live, true, false, false) == RTSTATE_REMOTE_PLAYERS);
+    live = saved;
+    rtstate_remote_reply(&live, 2, disconnect, sizeof(disconnect));
+    rtstate_remote_reply(&live, 1, input, sizeof(input));
     // Saved after that reconnection, then loaded in a new launch, where the
     // same Remote has connected once: the two counts differ, and may.
     live.players = 1;

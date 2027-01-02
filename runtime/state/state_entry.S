@@ -148,8 +148,12 @@ state_pad:
 state_submit:
     stw 11,-112(12)
     /* A bounded table of pending request addresses. Mask interrupts
-     * during insertion so a completion cannot race the search. */
+     * during insertion so a completion cannot race the search. An
+     * interrupt before that can give the floating-point registers to
+     * another thread: give up their permission (0x2000) in the copy put
+     * back below too, as rt_interrupts_off in rtppc.h does. */
     mfmsr 10
+    rlwinm 10,10,0,19,17
     rlwinm 9,10,0,17,15
     mtmsr 9
     isync
