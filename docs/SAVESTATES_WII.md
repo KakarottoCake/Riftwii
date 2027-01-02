@@ -15,10 +15,11 @@ size, signature and game ID match or every byte is zero. An interrupted
 save can leave a file with a blank header and nonzero data. Move that
 file aside before trying again.
 
-The SD slot must be free. A disc or plain USB image can leave it free.
-A game on SD needs the slot for d2x. A resident file server, a virtual
-SD card or a reset request can also own it. These launches cannot use
-states. USB still needs a test with d2x installed.
+For a pack or a redirected save, RiftWii prepares the state file before
+handing the card to the resident file server. Both then use the same open
+card. A virtual SD card, a separate controller Reset handler and d2x's
+own SD file system still rule out states. An SD game uses d2x's sector and count
+vectors even without a resident. A USB game uses the SD slot for states.
 
 Each of the 1,248 blocks holds 64 KiB before packing. The runtime checks
 the whole file before copying anything back, then checks each block
@@ -33,7 +34,8 @@ Each entry separates the wait for a safe moment from time spent on the
 operation. An unfinished load can report only the time up to the start
 of replacement if the card stopped responding. Sector 4 records oversized
 replies. Sectors 8 through 27 hold the request table, block lengths and
-checksums. Data starts at sector 28.
+checksums. Sectors 28 through 32 hold the checked table of open IOS files.
+Data starts at sector 33.
 
 The controller read, idle loop, request submission, register writer and
 reply reader run through five jumps recorded in the code ledger. The first line of the
@@ -107,7 +109,7 @@ changed on the world map and the Resort title screen. HOME's Reconnect
 command disconnected and reconnected the emulated Remote in both games.
 A fresh Dolphin process starting RiftWii loaded the same Resort file and
 HOME still worked. A separate run saved and loaded using the Remote
-shortcuts. The Classic Controller combination has only a host test.
+shortcuts. The Classic Controller combination also passed in the Wii Sports menu.
 
 The repeated runs used the version before the restart table and controller
 shortcuts were added. The bridge observed 57 to 65 frames per save and
@@ -302,35 +304,181 @@ held, each direction and 2 pressed and released:
   each on its own controller.
 
 No real Wii has been tried. There the connection numbers may come out
-differently after a restart, and such a load is refused. A Classic
-Controller uses the same scrambling but has not been tried either.
+differently after a restart, and such a load is refused. The Classic
+Controller tests below used Dolphin.
 
 ## Regular game saves
 
-The game's own saves stay on the console. If the game writes a save after
-a snapshot in the same launch, the runtime refuses the older snapshot. The game keeps
-running with the newer save. A seek back to the same position or closing
-the file does not cancel that refusal. A restart loses the write history,
-so equal operation counts across launches cannot prove the files stayed
-unchanged. Avoid loading a state from before a regular save, especially
-after restarting. A refused load leaves play where it was.
+Loading a state returns the game to that moment. Your newer save stays
+on the console or SD card. **Saving in the game after loading an older
+state replaces newer progress.** This includes automatic saves.
 
-In New Super Mario Bros. Wii, Quick Save raised the operation count
-from 51 to 63. Loading the map state was refused. The game continued,
-made another Quick Save and reopened it after restarting Dolphin.
-In Resort, the first skydive ended with a change from 29 to 35. The
-older state was refused. Changing Sensor Bar Assist raised the count
-to 41. On restart the game skipped the skydive and showed the new
-setting. This checks a setting, not the scores of a player.
+### Sharing a card with the resident
+
+Closing a save and writing another one no longer blocks a load. This
+applies after restarting too. The runtime leaves the live file system
+alone. It checks open files instead of scanning the save folder.
+
+Before copying, the idle hook waits for the disc and the normal IOS
+requests to settle. Interrupts stay masked while the state uses the card.
+The resident must have no pending reads, retries, RVZ work or speculative
+fetch, no Reset in progress and no uncertain changes to the file system.
+The file engine, queue, snoops, deliveries, import, clone, wait, retry,
+write and card log must all be idle. A pending log entry alone owns no
+transfer. A timeout while the card is busy cannot safely write a history
+entry. The separate pad Reset can write a request sector and remains
+excluded. Screenshots use the game's asynchronous calls to write to console
+storage. The crash recorder writes there too, in a terminal exception
+handler. The menu imports both on a later start.
+
+| Resident memory | What a load does |
+| --- | --- |
+| Code, jumps, replay slots, entry points, flags, redirect table and in-memory replacements | Keep live. Check the launch and layout first. |
+| Disc, SD and USB handles, addressing mode, card address, Reset block, request sector, BCA buffer and diagnostics | Keep live. The state borrows only the resident's SD handle and mode. |
+| Read records, retries, split reads, callbacks, bounce buffers and completion scratch | Keep live. Wait for every record to be released. |
+| RVZ extents, group table, decoder, work buffers, cached groups, read positions and counters | Keep live. Compare image and table sectors and bytes. Network images are excluded. |
+| Save prefix, volume geometry, allocation hint, FAT and data sectors, chain caches, dirty entries and error flags | Keep live. Reject uncertain mutations and uncommitted open files. |
+| File and directory slots, generations, modes, clusters, sizes, positions, directory cursors and learned file-system handle | Keep live. Compare a checksum of all occupied slots and the handle before restoring the game. |
+| File requests and probe, queues, deliveries, snoops, clone and import names, job, temporary files, transfer buffers, gates, counters and log | Keep live. Wait for their owners to finish. Downloadable content with its own open handles is excluded. |
+
+The launch checksum starts with RiftWii's own version and build. A state
+holds the game's jumps into RiftWii's in-game code, which another build may
+keep elsewhere, so a state is refused after an update, as on the GameCube.
+It then uses the effective settings and compiled replacements.
+Favorites and cover choices do not enter it. Memory patches include the
+bytes read from value files. RiftWii records paths, sizes, modification
+times and first clusters during pack lookup. It checks the redirect table,
+executable, cheats, inline data, RVZ and group extents and the group bytes
+already in memory. It samples the first and last sectors of the RVZ and
+of large SD and USB redirects. USB sampling requires 512-byte sectors. Small redirects are sampled only near the start
+of the list. An in-place edit with unchanged size, location and timestamp
+can go unnoticed if it misses the sampled bytes.
+Cheats that need the same jump area remain excluded. These are checks
+against accidental differences. They cannot authenticate a state file.
+Resident data stays below the captured part of MEM2. For code or jumps in
+MEM1, the writer emits zeroes over the reservation and the reader skips
+the same interval, including blocks cut by either boundary.
+
+Sharing d2x's own mounted file system would require a way to reserve the
+state sectors, flush its cached changes, wait for outstanding operations
+and exclude writers until the transfer ends. The resident's flags alone
+cannot show that d2x has finished.
+
+### Shared-card test results
+
+In Dolphin, New Super Mario Bros. Wii loaded the same World 1-1 state
+during the death animation, on the map after losing a life and after
+entering the level again. Each load passed 300 frames with no held
+buttons and five presses and releases. The map and reentry loads each
+followed at least three more play log updates. A separate map state
+also loaded after three updates. In that run the log changed at frames
+11,267, 14,863 and 18,459, about once a minute on the emulated clock.
+Handle 9 stayed open in mode 3 at position zero between updates.
+Restoring the game's alarm can bring the next update forward. After
+both level restores the updates continued about 3,600 frames apart.
+They update the Menu's play time, leaving the game's save alone.
+
+With a file replacement, a memory patch and redirected saves, five
+states loaded twice each and three fresh launches loaded the last one.
+The same counts passed with redirected saves alone. Mario created
+`wiimj2d.sav` (16,288 bytes) and `banner.bin` (29,344 bytes) in an empty
+folder. Starting again with those files took 21 resident transfers with
+no writes. The file checksums matched. The IOS table kept handle 2 for
+`/dev/fs` on both sides of the load.
+
+Both FAT copies agreed and every file could be read in the successful
+series. Two complete pack runs differed outside the state file only in
+directory timestamps. Dolphin locked that card during play, so this
+comparison cannot isolate a single action. An extra pair of runs for
+each setup started with identical cards. One saved and loaded and the
+other did neither. The only differences outside the state were directory
+timestamps and two launch log times. A deliberate change to a copy
+of one FAT failed the check.
+
+The SD RVZ run used d2x in Dolphin. Five states loaded twice each
+and three separate restarts loaded the last state.
+The checksum of all sectors outside the state allocation matched before
+and after the run. A previous run stopped one load after a play record
+write. The added launch file checks took less than 1 ms for the small
+pack, 5 ms for 2,000 replacements and 4 ms for the RVZ on the emulated
+clock. These times exclude allocating the initial 80 MiB state file.
+They do not predict card speed on a Wii.
+
+Changing the replacement file, the selected patch bytes, the game's
+aspect setting or the RVZ stopped the load before copying. The next
+launch reported the change. Adding a favorite line left the state usable.
+With an RVZ read pending, a save and a load both waited 11 ms and
+finished. With a save write settling on the card, a state save waited
+299 ms and finished. Under the earlier rule a load waited 199 ms and refused the newer write.
+
+Mario made a Quick Save with five lives, resumed it, made a state,
+lost a life and made another Quick Save. Loading the state brought back
+five lives. Restarting without saving showed four lives at World 1-1.
+Making a Quick Save after loading instead gave five lives at the start
+on restart. All four combinations of same-session or restart loads,
+with and without another Quick Save, passed both on SD and on the
+emulated console. The SD save kept the same checksum across a load.
+The console check used the game's own Continue screen and map.
+
+On Windows, `CloseMainWindow()` returned
+false for the hidden Dolphin window. The old test script then killed
+Dolphin. After two Quick Saves and 1,518 transfers, killing it left the
+two FAT copies unequal. Sending the close message to the test process's
+hidden windows and waiting for exit left both copies equal in three runs.
+All 24 files passed the check each time without an extra card read.
+Always wait for a clean exit before checking the card.
+
+The d2x test profile played the MotionPlus video again after a restart.
+With a separate profile past that video and a disc pack redirecting
+saves, Resort created `sports2.dat` and `banner.bin` in an empty folder.
+Starting with those files took 390 transfers and made no writes to
+the folder. Finishing the opening skydive changed `sports2.dat`.
+The earlier build refused the load. With the updated rule the sports
+menu returned to the skydive and the newer file stayed intact. Both FAT
+copies agreed and all 23 files were readable.
+
+| Additional Dolphin runs | Saves | Loads | Fresh starts loading the state |
+| --- | ---: | ---: | ---: |
+| Mario WBFS on SD | 5 | 10 | 3 |
+| Mario WBFS on SD with the pack | 5 | 10 | 3 |
+| Mario WBFS on USB | 5 | 10 | 3 |
+| Mario WBFS on USB with the SD pack | 5 | 10 | 3 |
+| Wii Sports menu with a Classic Controller | 5 | 10 | 3 |
+
+The WBFS images matched the original after every run. Two further SD
+runs requested a save and a load while a disc read was outstanding.
+Each waited 80 ms. The next 99,040-byte read at the same disc offset
+gave the same checksum in both runs and a control without state transfers.
+
+All 13 Classic Controller loads reported A, B, Left, Right and release
+in the game's input buffer. Holding Plus and Minus with Down saved,
+and with Up loaded in the same session and after a restart. Loading an
+empty slot drew the red bar and the next log reported a mismatch with
+zero copy time. Bowling requires unplugging the extension.
+The Wii Sports profile had no console Mii and the game says guests
+cannot save records. This leaves the progress test unverified there.
 
 ## What stays live
 
-IOS, the Wii's system software, keeps running. A memory copy cannot undo
-a file open, a close, a seek or a write. Track successful operations from
-launch, including handle reuse. Refuse a load if the set, identity, position
-or contents could have changed, or if any operation went unobserved. A
-matching handle number alone proves nothing. Never roll back the player's
-files.
+IOS, the Wii's system software, keeps running. The register writer records
+the command before IOS replaces it with a reply. Failed opens have no
+effect. A temporary open and close is fine, including for /dev/di, /dev/es
+and /dev/fs. The same numbers, names and modes must be open at load time.
+For ordinary files a read is fine if the position matches again. A
+different position stops the load. Other device commands have their own
+meaning. An ordinary console file gets a new number on every successful
+open, even if IOS reuses the handle. Only the same uninterrupted open
+can be matched. IOS writes can extend the file. A new launch cannot
+prove continuity, so a state holding an ordinary file open is refused.
+The Wii Menu's daily log at `/title/00000001/00000002/data/play_rec.dat`
+can reopen with the same handle, mode and position. It holds no progress.
+Redirected saves must retain the same open generation, directory entry,
+mode and position and be at least as long as at the save. A new launch
+cannot reuse the old generation.
+
+The resident checksum includes the learned /dev/fs number even with
+no redirected files open. It skips the two cached cluster hints.
+The live resident and the saved game's IOS table must both match.
 
 Keep requests and reply data that IOS can still write in reserved memory
 from submission through completion. Pair only known, unique requests in
@@ -365,6 +513,8 @@ Unused gaps separate the stack, requests and transfer buffers.
 | 65,536 | Compression table | 8,192 |
 | 94,208 | Return stub and room for its stack | 3,072 |
 | 98,304 | Action history | 512 |
+| 99,328 | Live resident location, launch checksum and check time | 20 |
+| 102,400 | Live and saved file tables and outstanding file requests | 10,240 |
 | 126,976 | Private requests, replies and controller data | 8,192 |
 | 155,648 | Stack top, grows down | |
 | 159,744 | Index and local flag | 10,244 |
@@ -377,7 +527,7 @@ packet. It holds the header or registers only between block transfers.
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
 in-game code, subject to the same build limits and executable memory checks.
-The standalone code has an 18 KiB limit. Five 16-byte
+The current build check allows 20,992 bytes of state code. Five 16-byte
 jumps must fit unused slots in the existing area. Reserve data at the low end of
 the game's second memory arena after the other hooks, raising the arena
 start before the game runs. Refuse unsupported layouts. Keep this reservation
@@ -397,8 +547,18 @@ out of the restore, including during the second read of the file.
 | Header, log and card requests | 4,096 | 219,136 |
 
 The original estimate was 214 KiB. The planner now leaves 256 KiB for
-data including file tracking and the first pass's block checksums. Together
-with the code and 480 bytes of counters and entry stubs that takes 272,576 bytes plus up to 31 bytes of alignment.
+data including file tracking and the first pass's block checksums. The
+first shared-card test build used 480 bytes of counters and entry stubs
+and 19,872 bytes of code. That took 282,496 bytes, up from 280,576 with
+17,952 bytes of code. With reply tracking and both card request forms,
+the previous 21,312 bytes of code took 283,936 bytes. Removing the
+folder scan and checking open files instead brings the code to 20,768
+bytes and the total to 283,392 bytes.
+These figures exclude up to 31 bytes of alignment and the same 80 bytes of
+jumps in existing space. With states off the planner reserves none of it.
+Mario with the test pack had its arena start at `0x90010cc0` with states
+off and `0x90055fc0` with them on. All five hook sites held their
+original instructions with states off.
 The build checks the main buffers against this reservation. The stack
 high-water mark and live request sizes still need measuring. Keep the
 runtime's live card handle and sector map across a load.

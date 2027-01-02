@@ -6795,8 +6795,8 @@ msgstr "1 чит-код"
 msgid "{1} cheats"
 msgstr "Чит-кодов: {1}"
 
-msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
-msgstr "Экспериментальная функция. Удерживайте - и + секунду с кнопкой вниз для сохранения или вверх для загрузки."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "Экспериментальная функция. Удерживайте - и + секунду с кнопкой вниз для сохранения или вверх для загрузки. Сохранение в игре после загрузки старого состояния заменит более новый прогресс."
 
 msgid "Save states"
 msgstr "Сохранения состояния"

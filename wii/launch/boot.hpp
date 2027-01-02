@@ -299,6 +299,8 @@ struct LaunchExtras {
     std::vector<std::string> restart_args;
 };
 void SetLaunchExtras(LaunchExtras extras);
+void RecordStateFile(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t first);
+void RecordStateGroups(const std::vector<std::uint8_t>& groups);
 // What SetLaunchExtras set, for a launch that does not go through
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to
 // the gamecube plugin).

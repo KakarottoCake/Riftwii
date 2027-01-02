@@ -7,6 +7,22 @@
 
 namespace riftwii {
 
+// Include the length so moving a boundary between two inputs changes the result.
+struct WiiStateFingerprint {
+    std::uint32_t sum = 2166136261u;
+
+    void bytes(const void* data, std::size_t length) {
+        const auto* p = static_cast<const std::uint8_t*>(data);
+        sum = (sum ^ static_cast<std::uint32_t>(length)) * 16777619u;
+        for (std::size_t i = 0; i < length; ++i) sum = (sum ^ p[i]) * 16777619u;
+    }
+
+    template<class T> void field(const T& value) { bytes(&value, sizeof(value)); }
+    template<class T> void list(const T& values) {
+        bytes(values.data(), values.size() * sizeof(typename T::value_type));
+    }
+};
+
 struct WiiStateOptions {
     bool enabled = false;
     bool riftplay = false;
@@ -14,8 +30,6 @@ struct WiiStateOptions {
     bool code_build = false;
     bool channel = false;
     bool virtual_sd = false;
-    bool sd_image = false;
-    bool resident = false;
     bool card_busy = false;
 };
 
@@ -27,8 +41,6 @@ inline const char* wii_state_refusal(const std::string& id, const WiiStateOption
     if (options.channel) return "Wii save states are unavailable for channels.";
     if (options.code_build) return "Wii save states are unavailable for code builds.";
     if (options.virtual_sd) return "Wii save states need the physical SD card to themselves.";
-    if (options.sd_image) return "The game and its save states cannot share the SD card.";
-    if (options.resident) return "Save states are unavailable while RiftWii serves game files.";
     if (options.card_busy) return "Another part of the game needs the SD card.";
     if (!game_has_no_online(id)) return "The game may support online play.";
     if (game_keeps_mem2_bottom(id) || game_runs_no_mem2_code(id))

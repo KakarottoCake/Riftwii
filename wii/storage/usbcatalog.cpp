@@ -1067,6 +1067,7 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
         error = "cannot find " + path + (error.empty() ? "" : ": " + error);
         return false;
     }
+    RecordStateFile(path, file.entry.size, file.entry.modified, 0);
     g_rvz_volume_file = file;
     g_rvz_on_usb = usb;
     g_rvz_file = std::make_shared<VolumeFileSource>(*volume, file);
@@ -2818,6 +2819,7 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
     mkdir(kRvzStubDir, 0777);
     const std::string path = std::string(kRvzStubDir) + "/" + id + ".groups";
     if (!write_if_changed(path, out.table.entries, error)) return false;
+    RecordStateGroups(out.table.entries);
     out.table.entries = std::vector<std::uint8_t>();
     // A fresh view of the card finds the file libfat just wrote; the
     // RVZ's own file, open on the current one, has not moved.

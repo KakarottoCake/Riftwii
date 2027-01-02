@@ -505,6 +505,25 @@ int rtstate_deliver(struct rtstate_pending* p, uint32_t* header, uint8_t* output
     return 1;
 }
 
+/* Only the Menu's daily play log is independent of game progress. */
+static int rtstate_play_log(const char* path) {
+#define RTSTATE_PLAY_LOG "/title/00000001/00000002/data/play_rec.dat"
+#ifdef RTSTATE_WII
+    /* Keep the literal beside the code. The blob has no fixed address. */
+    const char* log;
+    __asm__ volatile("bl 1f\n.asciz \"" RTSTATE_PLAY_LOG "\"\n.balign 4\n1: mflr %0"
+                     : "=r"(log) : : "lr");
+#else
+    const char* log = RTSTATE_PLAY_LOG;
+#endif
+    uint32_t i;
+    for (i = 0; i < sizeof(RTSTATE_PLAY_LOG); ++i) {
+        if (path[i] != log[i]) return 0;
+    }
+#undef RTSTATE_PLAY_LOG
+    return 1;
+}
+
 void rtstate_file_reply(struct rtstate_files* files, uint32_t command, uint32_t fd, int32_t result,
                         const char* path, uint32_t mode) {
     struct rtstate_file* file;
@@ -517,39 +536,51 @@ void rtstate_file_reply(struct rtstate_files* files, uint32_t command, uint32_t 
     }
     file = &files->file[fd];
     if (command == 1 && path && !file->opened) {
-        if (++files->serial == 0) {
-            files->lost = 1;
-            return;
-        }
-        file->opened = files->serial;
         file->mode = mode;
         file->position = 0;
         for (i = 0; i < RTSTATE_PATH; ++i) {
             file->path[i] = path[i];
-            if (!path[i]) return;
+            if (!path[i]) {
+                /* Ordinary IOS files cannot shrink or be replaced while
+                 * held open. A reused number and path alone prove nothing.
+                 * The Menu log is reopened independently of progress. */
+                file->opened = 1;
+                if (i >= 5 && path[0] == '/' && path[1] == 'd' && path[2] == 'e' &&
+                    path[3] == 'v' && path[4] == '/') {
+                    file->opened = i == 7 && path[5] == 'f' && path[6] == 's' ? 2 : 3;
+                } else if (!rtstate_play_log(path)) {
+                    file->opened = 3 + ++files->next_open;
+                    if (file->opened <= 3) files->lost = 1;
+                }
+                return;
+            }
         }
+    } else if (command == 2) {
+        file->opened = 0;
+        return;
+    } else if (file->opened == 3) {
+        return;
     } else if (file->opened) {
-        if (command == 2) {
-            file->opened = 0;
-            return;
-        }
+        if (command == 6 || command == 7) return;
         if (command == 5) {
             file->position = (uint32_t)result;
             return;
         }
         if ((command == 3 || command == 4) && (uint32_t)result <= UINT32_MAX - file->position) {
             file->position += (uint32_t)result;
-            /* A later seek or close cannot make a write disappear. */
-            if (command == 4 && result && ++files->writes == 0) files->lost = 1;
             return;
         }
+    } else if (command == 6 || command == 7) {
+        /* System devices inherited at boot (including the event hook)
+         * have no game open request. */
+        return;
     }
     files->lost = 1;
 }
 
 int rtstate_same_files(const struct rtstate_files* live, const struct rtstate_files* saved) {
     uint32_t fd;
-    if (live->lost || saved->lost || live->writes != saved->writes) return 0;
+    if (live->lost || saved->lost) return 0;
     for (fd = 0; fd < RTSTATE_FILES; ++fd) {
         const struct rtstate_file* a = &live->file[fd];
         const struct rtstate_file* b = &saved->file[fd];
@@ -746,6 +777,7 @@ int rtstate_card_bytes(struct rtstate_card* card, int writing, uint32_t offset, 
 
 #ifdef RTSTATE_WII
 #include "rtppc.h"
+#include "stateresident.h"
 /* The SDK queues its own block and converts pointers to physical
  * addresses. Only the register writer sees the final wire format. */
 struct rtstate_slot {
@@ -801,6 +833,39 @@ static struct rtstate_cipher* rtstate_cipher_at(volatile uint32_t* state) {
     return (struct rtstate_cipher*)(state[111] - 131072u + RTSTATE_CIPHER_OFFSET);
 }
 
+static struct rtstate_tracker* rtstate_tracker_at(volatile uint32_t* state) {
+    return (struct rtstate_tracker*)(state[111] - RTSTATE_FILES_OFFSET);
+}
+
+/* IOS replaces the command with REPLY. Retain its arguments before
+ * handing it the block, including the name behind an open pointer. */
+static void rtstate_file_sent(volatile uint32_t* state, uint32_t address, const uint32_t* block) {
+    struct rtstate_tracker* tracker = rtstate_tracker_at(state);
+    uint32_t i;
+    for (i = 0; i < 64; ++i) {
+        struct rtstate_file_io* io = &tracker->pending[i];
+        if (io->address) continue;
+        io->address = address;
+        io->command = block[0];
+        io->fd = block[2];
+        io->argument = block[3];
+        if (io->command == 1) {
+            const char* path = (const char*)(block[3] | 0x80000000u);
+            io->argument = block[4];
+            for (i = 0; i < RTSTATE_PATH; ++i) {
+                if (!rtstate_physical(block[3] + i, 1)) {
+                    io->command = 0;
+                    break;
+                }
+                io->path[i] = path[i];
+                if (!path[i]) break;
+            }
+        }
+        return;
+    }
+    tracker->live.files.lost = 1;
+}
+
 uint32_t rtstate_send(volatile uint32_t* state, uint32_t address) {
     const uint32_t* block = (const uint32_t*)(address | 0x80000000u);
     const uint32_t* vec = 0;
@@ -811,6 +876,12 @@ uint32_t rtstate_send(volatile uint32_t* state, uint32_t address) {
     struct rtstate_slot* slot;
     uint32_t wire;
     if (!rtstate_physical(address, 32) || (address & 31u)) return address;
+    /* Long-lived device requests move to new addresses on restore.
+     * Only ISFS and ordinary files use the file ioctl namespace. */
+    const struct rtstate_files* files = &rtstate_tracker_at(state)->live.files;
+    if (block[0] <= 5 || (block[2] < RTSTATE_FILES && files->file[block[2]].opened &&
+                          files->file[block[2]].opened != 3))
+        rtstate_file_sent(state, address, block);
     if (block[0] == 6 && block[2] == 1 && block[3] == 4096) {
         kind = 0;
         out = block[6];
@@ -896,6 +967,15 @@ uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
         rt_flush(header, 32);
         slot->game.header = 0;
         ++slot->answered;
+        break;
+    }
+    struct rtstate_tracker* tracker = rtstate_tracker_at(state);
+    for (i = 0; i < 64; ++i) {
+        struct rtstate_file_io* io = &tracker->pending[i];
+        if (!address || io->address != address) continue;
+        const volatile int32_t* reply = (const volatile int32_t*)(address | 0xC0000000u);
+        rtstate_file_reply(&tracker->live.files, io->command, io->fd, reply[1], io->path, io->argument);
+        io->address = 0;
         break;
     }
     return address;
@@ -1002,8 +1082,6 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
     volatile uint32_t* ipc = (volatile uint32_t*)0xCD000000u;
     uint32_t* block = (uint32_t*)state[111];
     const uint32_t physical = state[111] & 0x3FFFFFFFu;
-    uint32_t* vec = block + 16;
-    uint32_t* command = block + 24;
     uint32_t start;
     uint32_t i;
     if (state[109] == UINT32_MAX || !block) return 0;
@@ -1019,27 +1097,7 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
         ipc[12] = 0x40000000u;
         ipc[1] = (state[117] & 0x30u) | 8u;
     }
-    for (i = 0; i < 48; ++i) block[i] = 0;
-    block[0] = 7;
-    block[2] = state[109];
-    block[3] = 7;
-    block[4] = 2;
-    block[5] = 1;
-    block[6] = physical + 64;
-    vec[0] = physical + 96;
-    vec[1] = 36;
-    vec[2] = (uint32_t)buffer & 0x3FFFFFFFu;
-    vec[3] = count * 512u;
-    vec[4] = physical + 160;
-    vec[5] = 16;
-    command[0] = writing ? 25 : 18;
-    command[1] = 3;
-    command[2] = 1;
-    command[3] = state[110] ? sector : sector * 512u;
-    command[4] = count;
-    command[5] = 512;
-    command[6] = (uint32_t)buffer;
-    command[7] = 1;
+    rtstate_card_request(block, physical, state[109], state[110], sector, count, (uint32_t)buffer, writing);
     rt_flush(buffer, count * 512u);
     rt_flush(block, 192);
     ipc[0] = physical;
@@ -1080,14 +1138,14 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
     state[113] = block[1];
     if (!writing) state[115] = buffer[127];
     state[112] = 5;
-    return (int32_t)block[1] >= 0;
+    return state[110] == RT_SD_D2X ? block[1] == 0 : (int32_t)block[1] >= 0;
 }
 
 /* The 20 sectors immediately before the image hold the saved slot
  * table and checksums. The last word below stays local to this boot. */
 struct rtstate_check {
     uint32_t saved;
-    uint32_t files;
+    uint32_t file_sum;
     uint32_t requests[3][5];
     uint32_t registers;
     uint32_t sums[1248];
@@ -1097,7 +1155,10 @@ struct rtstate_check {
     uint32_t difference;
     struct rtstate_remote remote;
     struct rtstate_saved_keys keys;
-    uint32_t reserved[43 - (sizeof(struct rtstate_remote) + sizeof(struct rtstate_saved_keys)) / sizeof(uint32_t)];
+    uint32_t launch;
+    uint32_t handles;
+    uint32_t resident_open;
+    uint32_t reserved;
     uint32_t existing;
 };
 typedef char rtstate_table_layout[sizeof(struct rtstate_check) == 10244 ? 1 : -1];
@@ -1106,9 +1167,56 @@ static struct rtstate_check* rtstate_checks(volatile uint32_t* state) {
     return (struct rtstate_check*)(state[111] - 98304u);
 }
 
+static const struct rtstate_share* rtstate_share_at(volatile uint32_t* state) {
+    return (const struct rtstate_share*)(state[111] - RTSTATE_SHARE_OFFSET);
+}
+
 static uint32_t rtstate_identity(volatile uint32_t* state) {
     const uint32_t* code = (const uint32_t*)(state + 120);
     return gc_pack_sum(GC_PACK_SUM_START, code, code[2] / 4);
+}
+
+static int rtstate_match_card(volatile uint32_t* state, const struct rt_fs_state* st, int saving) {
+    struct rtstate_check* check = rtstate_checks(state);
+    const uint32_t launch = rtstate_share_at(state)->launch;
+    const uint32_t handles = st ? rtstate_handles(&st->fs) : 0;
+    struct rtstate_tracker* tracker = rtstate_tracker_at(state);
+    struct rtstate_files* live = &tracker->live.files;
+    const struct rtstate_files* saved = &tracker->saved.files;
+    uint32_t open = 0;
+    uint32_t i;
+    if (live->lost) return RTSTATE_FILES_CHANGED;
+    if (!saving && launch != check->launch) return RTSTATE_LAUNCH_CHANGED;
+    if (st) {
+        for (i = 0; i < RTFS_MAX_FDS; ++i) {
+            const struct rtfs_file* file = st->fs.files + i;
+            if (saving && file->in_use) {
+                open |= 1u << i;
+                live->resident[i].generation = file->generation;
+                live->resident[i].first_cluster = file->fat.first_cluster;
+                live->resident[i].size = file->fat.size;
+            } else if (!saving && (check->resident_open & (1u << i)) &&
+                       !rtstate_same_save(&saved->resident[i], file)) {
+                return RTSTATE_FILE_REPLACED;
+            }
+        }
+    }
+    if (saving) {
+        check->launch = launch;
+        check->handles = handles;
+        check->resident_open = open;
+    } else {
+        /* Descriptor generations are meaningful only in the same boot.
+         * Closed saves have no references in the restored game. */
+        for (i = 0; i < RTSTATE_FILES; ++i) {
+            const uint32_t generation = saved->file[i].opened;
+            if (generation > 3 && (check->existing || live->file[i].opened != generation))
+                return RTSTATE_FILE_REPLACED;
+        }
+        if (check->resident_open && check->existing) return RTSTATE_FILE_REPLACED;
+        if (handles != check->handles || !rtstate_same_files(live, saved)) return RTSTATE_FILES_CHANGED;
+    }
+    return RTSTATE_FINISHED;
 }
 
 static int rtstate_reopen(volatile uint32_t* state, struct rtstate_check* check) {
@@ -1122,9 +1230,12 @@ static int rtstate_reopen(volatile uint32_t* state, struct rtstate_check* check)
         buffer[3] != *(volatile uint32_t*)0x80000004u ||
         buffer[4] != state[111] || buffer[5] != rtstate_identity(state)) return 0;
     sum = buffer[6];
+    struct rtstate_tracker* tracker = rtstate_tracker_at(state);
     if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 0, 0) ||
         gc_pack_sum(GC_PACK_SUM_START, (uint32_t*)check, 2560) != sum ||
-        check->saved != RTSTATE_MAGIC) {
+        check->saved != RTSTATE_MAGIC ||
+        !rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR + 20, 5, tracker->saved.words, 0, 0) ||
+        gc_pack_sum(GC_PACK_SUM_START, tracker->saved.words, 640) != check->file_sum) {
         check->saved = 0;
         return 0;
     }
@@ -1132,6 +1243,8 @@ static int rtstate_reopen(volatile uint32_t* state, struct rtstate_check* check)
 }
 
 static int rtstate_game_range(volatile uint32_t* state, uint32_t address, uint32_t bytes) {
+    const struct rtstate_share* share = rtstate_share_at(state);
+    if (address + 0x80000000u < share->end && address + 0x80000000u + bytes > share->first) return 0;
     return rtstate_physical(address, bytes) &&
            (address < 0x01800000u || (address >= state[111] + 4096u - 0x80000000u &&
                                       address + bytes <= 0x13600000u));
@@ -1165,19 +1278,17 @@ static int rtstate_targets(volatile uint32_t* state, uint32_t entries[3][5], int
     struct rtstate_check* check = rtstate_checks(state);
     uint32_t i;
     uint32_t j;
-    const uint32_t files = state[108] & 0xFFFFu;
     if (saving) {
         const uint8_t* remote = (const uint8_t*)rtstate_remote_at(state);
         uint8_t* snapshot = (uint8_t*)&check->remote;
         for (i = 0; i < sizeof(check->remote); ++i) snapshot[i] = remote[i];
         rtstate_cipher_save(rtstate_cipher_at(state), &check->remote, &check->keys);
-        check->files = files;
         check->attempts = 0;
         check->matches = 0;
         check->difference = 0;
     } else {
         ++check->attempts;
-        if (files == 65535u || files != check->files || !rtstate_destinations(state, check)) {
+        if (!rtstate_destinations(state, check)) {
             check->difference = 0x80000000u;
             return 0;
         }
@@ -1207,11 +1318,14 @@ static int rtstate_image(volatile uint32_t* state, int writing, int replacing, i
     uint16_t* table = (uint16_t*)(state[111] - 192512u);
     struct rtstate_encoded* packet = (struct rtstate_encoded*)(state[111] - 87040u);
     struct gc_state_block* block = &packet->block;
-    uint32_t offset = RTSTATE_TABLE_SECTOR + 20;
+    uint32_t offset = RTSTATE_TABLE_SECTOR + 25;
     uint32_t i;
     for (i = 0; i < 1248; ++i) {
         const uint32_t address = i < 384 ? 0x80000000u + i * 65536u : 0x90000000u + (i - 384) * 65536u;
         uint32_t* const target = (uint32_t*)address;
+        const struct rtstate_share* share = rtstate_share_at(state);
+        const uint32_t first = rtstate_boundary(address, share->first);
+        const uint32_t end = rtstate_boundary(address, share->end);
         uint32_t begin = 0;
         uint32_t word;
         uint32_t count;
@@ -1223,6 +1337,8 @@ static int rtstate_image(volatile uint32_t* state, int writing, int replacing, i
         if (writing) {
             uint32_t packed;
             for (word = 0; word < begin; ++word) plain[word] = 0;
+            for (; word < first; ++word) plain[word] = target[word];
+            for (; word < end; ++word) plain[word] = 0;
             for (; word < GC_PACK_BLOCK_WORDS; ++word) plain[word] = target[word];
             packed = gc_pack_words(plain, GC_PACK_BLOCK_WORDS, packet->payload, GC_PACK_BLOCK_WORDS - 1, table);
             if (!packed) {
@@ -1259,7 +1375,9 @@ static int rtstate_image(volatile uint32_t* state, int writing, int replacing, i
         if (!replacing || begin == GC_PACK_BLOCK_WORDS) continue;
         if (!i && rtstate_queue(state)->unknown) return 0;
         rtstate_controls_at(state)->replacing = 1;
-        for (word = begin; word < GC_PACK_BLOCK_WORDS; ++word) target[word] = plain[word];
+        for (word = begin; word < first; ++word) target[word] = plain[word];
+        if (word < end) word = end;
+        for (; word < GC_PACK_BLOCK_WORDS; ++word) target[word] = plain[word];
         rt_flush(target + begin, GC_STATE_BLOCK_BYTES - begin * 4);
         for (word = begin; word < GC_PACK_BLOCK_WORDS; word += 8) {
             __asm__ volatile("icbi 0,%0" : : "r"(target + word) : "memory");
@@ -1414,7 +1532,10 @@ static void rtstate_save(volatile uint32_t* state) {
     offset = state[115];
     for (i = 0; i < 128; ++i) buffer[i] = 0;
     {
-        for (i = 0; i < sizeof(check->reserved) / sizeof(check->reserved[0]); ++i) check->reserved[i] = 0;
+        struct rtstate_tracker* tracker = rtstate_tracker_at(state);
+        for (i = 0; i < 640; ++i) tracker->saved.words[i] = tracker->live.words[i];
+        check->file_sum = gc_pack_sum(GC_PACK_SUM_START, tracker->saved.words, 640);
+        if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR + 20, 5, tracker->saved.words, 1, 0)) return;
         check->saved = RTSTATE_MAGIC;
         if (!rtstate_sectors(state, first + RTSTATE_TABLE_SECTOR, 20, (uint32_t*)check, 1, 0)) {
             check->saved = 0;
@@ -1463,6 +1584,10 @@ void rtstate_poll(volatile uint32_t* state) {
     uint32_t end;
     uint32_t read;
     uint32_t entries[3][5];
+    const struct rt_context* ctx = (const struct rt_context*)rtstate_share_at(state)->context;
+    const struct rt_fs_state* fs = ctx ? (const struct rt_fs_state*)ctx->fs_state : 0;
+    const struct rt_rvz_state* rvz = ctx ? (const struct rt_rvz_state*)ctx->rvz_state : 0;
+    const int at_rest = rtstate_at_rest(ctx, fs, rvz);
     /* A timed-out transfer may still own the packet or the log sector.
      * Do not even prepare another header in that memory. */
     if (state[109] == UINT32_MAX && state[5] >= 4) {
@@ -1476,7 +1601,7 @@ void rtstate_poll(volatile uint32_t* state) {
     if (state[5] == 10) {
         /* This record is outside the image and its completion header.
          * Never touch another file already present on a test card. */
-        if (state[118]) {
+        if (!ctx && state[118]) {
             uint32_t* note = (uint32_t*)(state[111] + 192u);
             for (i = 0; i < 128; ++i) note[i] = 0;
             note[0] = RTSTATE_MAGIC;
@@ -1487,7 +1612,7 @@ void rtstate_poll(volatile uint32_t* state) {
         return;
     }
     if (state[5] == 9) {
-        if (state[114]) return;
+        if (!at_rest || state[114]) return;
         if (rtstate_queue(state)->count) {
             rtstate_sectors(state, state[118], 1, (uint32_t*)(state[111] + 192u), 0, 1);
         }
@@ -1508,7 +1633,7 @@ void rtstate_poll(volatile uint32_t* state) {
         state[5] = 2;
     }
     if (start - state[6] >= RTSTATE_SECOND * 4) {
-        if (state[116] == 5 || state[116] == 7) {
+        if (!ctx && (state[116] == 5 || state[116] == 7)) {
             rtstate_controls_at(state)->started = start;
             rtstate_record_action(state, RTSTATE_BUSY, 1);
         }
@@ -1520,7 +1645,7 @@ void rtstate_poll(volatile uint32_t* state) {
     }
     state[7] = 1;
     state[105] = 0;
-    if (state[104]) return;
+    if (!at_rest || state[104]) return;
     for (i = 40; i < 104; ++i) {
         const uint32_t address = state[i];
         volatile uint32_t* block = (volatile uint32_t*)address;
@@ -1582,23 +1707,30 @@ void rtstate_poll(volatile uint32_t* state) {
         if (!rtstate_sound_quiet(&sample)) return;
     } while (rtstate_ticks() - base < RTSTATE_SECOND / 1000u);
     if (state[116]) {
+        int failure = RTSTATE_FAILED;
         /* Leave a pending send or acknowledgement to the game. */
         if (*(volatile uint32_t*)0xCD000004u & 3u) return;
         state[115] = 0;
         rtstate_controls_at(state)->started = rtstate_ticks();
         if (state[116] == 5) {
-            rtstate_targets(state, entries, 1);
-            rtstate_save(state);
+            const int result = rtstate_match_card(state, fs, 1);
+            if (result == RTSTATE_FINISHED) {
+                rtstate_targets(state, entries, 1);
+                rtstate_save(state);
+            } else if (state[112] != 3 && state[112] != 4) {
+                failure = result;
+                state[112] = 16;
+            }
         } else if (state[116] == 7 || state[116] == 8) {
             struct rtstate_check* check = rtstate_checks(state);
             const int opened = rtstate_reopen(state, check);
-            const uint32_t files = state[108] & 0xFFFFu;
             enum rtstate_log_result result = RTSTATE_MISMATCH;
             if (opened) {
                 const int keys = rtstate_cipher_load(rtstate_cipher_at(state), &check->remote, &check->keys, check->existing, 0);
                 const int same = rtstate_same_remotes(rtstate_cipher_at(state), &check->remote, &check->keys);
                 result = rtstate_remote_check(rtstate_remote_at(state), &check->remote, check->existing, keys, same);
-                if (files == 65535u || files != check->files) result = RTSTATE_FILES_CHANGED;
+                const int card = rtstate_match_card(state, fs, 0);
+                if (card != RTSTATE_FINISHED) result = card;
             }
             if (result != RTSTATE_FINISHED) {
                 rtstate_record_action(state, result, 1);
@@ -1622,7 +1754,7 @@ void rtstate_poll(volatile uint32_t* state) {
         if (state[116] == 5 || state[116] == 7) {
             const int done = state[116] == 5 ? state[112] == 5 && state[115] == RTSTATE_MAGIC :
                                               state[112] == 11;
-            rtstate_record_action(state, done ? RTSTATE_FINISHED : RTSTATE_FAILED, 1);
+            rtstate_record_action(state, done ? RTSTATE_FINISHED : failure, 1);
         }
         state[116] = 0;
     }

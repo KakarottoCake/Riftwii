@@ -6795,8 +6795,8 @@ msgstr "1 trapaça"
 msgid "{1} cheats"
 msgstr "{1} trapaças"
 
-msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
-msgstr "Experimental. Segure - e + por um segundo com Baixo para salvar ou Cima para carregar."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "Experimental. Segure - e + por um segundo com Baixo para salvar ou Cima para carregar. Salvar no jogo após carregar um estado anterior substitui o progresso mais recente."
 
 msgid "Save states"
 msgstr "Estados salvos"

@@ -12315,6 +12315,25 @@ static void SetMemoryRowValue(FlowRow& memory, const riftwii::ExtrasBudget& budg
 	memory.on = budget.heavy();
 }
 
+// Mirror the image launch's choice of save provider. The final check
+// still runs after IOS has accepted or declined the requested mount.
+static bool StateCardHeldForSaves(const FrontendState& state)
+{
+	if (!state.use_sd && !state.use_usb) return false;
+	const auto* image = SelectedImage(state);
+	if (!image || !image->title_id || image->format == riftwii::UsbImageFormat::Rvz) return false;
+	const auto mode = riftwii::wii::EffectiveSaveMode(state);
+	if (mode == "nand" || !state.model.pack_save_owner().empty()) return false;
+	if (riftwii::wii::running_in_dolphin()) return false;
+	for (const auto& pack : state.model.selections())
+		if (!riftwii::is_usb_path(pack.xml_sd_path)) return false;
+	if (mode == "emunand") {
+		const auto& shared = SharedNandFor(state.game_id, false);
+		if (shared.usable && riftwii::shared_nand_on_usb(shared.folder)) return false;
+	}
+	return true;
+}
+
 // `settingsOnly`: the Game settings page's rows (the picture, the language
 // and the rest), without the ones the game page has as tiles. File details
 // are left blank and dimmed until the page has drawn: a slow card must
@@ -12616,13 +12635,9 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		riftwii::WiiStateOptions states;
 		states.enabled = true;
 		states.channel = state.use_channel;
-		states.code_build = !CodeModsOn(state).empty();
-		states.sd_image = state.use_sd;
-		states.card_busy = riftwii::wii::EffectiveSaveMode(state) != "nand";
-		const auto* image = SelectedImage(state);
-		states.resident = (image && image->format == riftwii::UsbImageFormat::Rvz) ||
-			std::any_of(state.model.packages.begin(), state.model.packages.end(),
-				[](const auto& pack) { return pack.enabled; });
+		states.code_build = ctgprOn || !CodeModsOn(state).empty();
+		states.riftplay = riftwii::wii::NetplayArmed();
+		states.card_busy = state.use_share || StateCardHeldForSaves(state);
 		if (!riftwii::wii_state_refusal(state.game_id, states)) {
 			const bool on = state.model.game.wii_save_states;
 			append(W::WiiSaveStates, MenuRow(FlowRow::Kind::Toggle, tr("Save states"),
@@ -19657,7 +19672,7 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcVolume)
 				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
 			else if (ref.what == RowRef::What::WiiSaveStates)
-				say(tr("Experimental. Hold - and + for one second with Down to save or Up to load."));
+				say(tr("Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."));
 			else if (ref.what == RowRef::What::GcSaveStates)
 				say(tr("In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."));
 			else if (ref.what == RowRef::What::GcLanguage)

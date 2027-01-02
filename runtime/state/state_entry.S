@@ -153,17 +153,7 @@ state_submit:
     rlwinm 9,10,0,17,15
     mtmsr 9
     isync
-    /* A same-launch restore is allowed only if no open, close, read,
-     * write or seek has even been attempted since the snapshot. */
-    lwz 9,0(3)
-    cmplwi 9,5
-    bgt 4f
-    lhz 9,306(12)
-    cmplwi 9,65535
-    beq 4f
-    addi 9,9,1
-    sth 9,306(12)
-4:  addi 9,12,32
+    addi 9,12,32
     li 11,64
     mtctr 11
 1:  lwz 11,0(9)

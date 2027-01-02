@@ -6795,8 +6795,8 @@ msgstr "1 truco"
 msgid "{1} cheats"
 msgstr "{1} trucos"
 
-msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
-msgstr "Experimental. Mantén - y + un segundo con Abajo para guardar o con Arriba para cargar."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "Experimental. Mantén - y + un segundo con Abajo para guardar o con Arriba para cargar. Si cargas un estado anterior y guardas en el juego, perderás el progreso más reciente."
 
 msgid "Save states"
 msgstr "Estados guardados"

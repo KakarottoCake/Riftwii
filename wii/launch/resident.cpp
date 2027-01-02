@@ -781,6 +781,7 @@ bool install_resident(const DolHeader& dol, const ResidentOptions& options, Resi
         }
     }
 
+    out.payload_bytes = static_cast<std::uint32_t>(payload.size());
     out.code_base = place.code_base;
     out.code_bytes = place.code_bytes;
     out.veneer_base = place.veneer_base;

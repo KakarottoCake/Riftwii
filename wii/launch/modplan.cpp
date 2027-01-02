@@ -171,6 +171,9 @@ public:
                 error = "external file '" + sd_path + "' " + to_string(status) + ": " + error;
                 return status;
             }
+            const auto& entry = file.entry;
+            RecordStateFile(key, entry.size, (std::uint32_t(entry.write_date) << 16) | entry.write_time,
+                            entry.first_cluster);
             found = files_.emplace(key, std::move(file)).first;
         }
         auto source = std::make_unique<SdFileSource>(found->second);

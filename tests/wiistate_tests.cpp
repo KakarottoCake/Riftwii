@@ -4,6 +4,7 @@
 #include "riftwii/wiistate.hpp"
 #include "extensionkey.hpp"
 #include "rtstate.h"
+#include "stateresident.h"
 
 #include <algorithm>
 #include <cstring>
@@ -143,6 +144,25 @@ void replies() {
 }
 
 void files() {
+    for (const char* path : {"/title/00000001/00000002/data/play_rec.dat",
+                             "/title/00000001/00000002/data/play_rec.datx",
+                             "/title/00000001/00000003/data/play_rec.dat",
+                             "/title/00000001/00000002/data/play_rec.da"}) {
+        rtstate_files log{};
+        rtstate_file_reply(&log, 1, 0, 4, path, 3);
+        const auto before = log;
+        const bool exempt = std::string(path) == "/title/00000001/00000002/data/play_rec.dat";
+        for (unsigned i = 0; i < 3; ++i) {
+            rtstate_file_reply(&log, 4, 4, 128, nullptr, 0);
+            CHECK(!rtstate_same_files(&log, &before));
+            rtstate_file_reply(&log, 5, 4, 0, nullptr, 0);
+            CHECK(rtstate_same_files(&log, &before));
+        }
+        rtstate_file_reply(&log, 2, 4, 0, nullptr, 0);
+        rtstate_file_reply(&log, 1, 0, 4, path, 3);
+        CHECK(!!rtstate_same_files(&log, &before) == exempt);
+    }
+
     rtstate_files live{};
     rtstate_file_reply(&live, 1, 0, 3, "/game", 2);
     const auto saved = live;
@@ -154,12 +174,28 @@ void files() {
     CHECK(rtstate_same_files(&live, &saved));
     rtstate_file_reply(&live, 4, 3, 8, nullptr, 0);
     rtstate_file_reply(&live, 5, 3, 0, nullptr, 0);
-    CHECK(!rtstate_same_files(&live, &saved));
+    CHECK(rtstate_same_files(&live, &saved));
     live = saved;
     rtstate_file_reply(&live, 2, 3, 0, nullptr, 0);
     CHECK(!rtstate_same_files(&live, &saved));
     rtstate_file_reply(&live, 1, 0, 3, "/game", 2);
     CHECK(!rtstate_same_files(&live, &saved));
+    live = saved;
+    rtstate_file_reply(&live, 1, 0, -6, "/missing", 1);
+    for (const auto* path : {"/dev/di", "/dev/es", "/dev/fs", "/temporary"}) {
+        rtstate_file_reply(&live, 1, 0, 4, path, 1);
+        CHECK(!rtstate_same_files(&live, &saved));
+        rtstate_file_reply(&live, 3, 4, 15, nullptr, 0);
+        rtstate_file_reply(&live, 2, 4, 0, nullptr, 0);
+        CHECK(rtstate_same_files(&live, &saved));
+    }
+    rtstate_file_reply(&live, 1, 0, 4, "/dev/fs", 0);
+    for (unsigned query : {2, 4, 6, 11, 12}) rtstate_file_reply(&live, 7, 4, 0, nullptr, query);
+    const auto before = live;
+    for (unsigned change : {1, 3, 5, 7, 8, 9, 99}) {
+        rtstate_file_reply(&live, 6, 4, 0, nullptr, change);
+        CHECK(rtstate_same_files(&live, &before));
+    }
     rtstate_file_reply(&live, 1, 0, 32, "/game", 2);
     CHECK(!rtstate_same_files(&live, &live));
 }
@@ -233,9 +269,9 @@ void storage() {
     card.file[RTSTATE_HEADER_BYTES + 4] ^= 1;
     CHECK(stream(0) == RTSTATE_REFUSED && !card.writes);
     card.file[RTSTATE_HEADER_BYTES + 4] ^= 1;
-    ++id.files.writes;
+    id.files.lost = 1;
     CHECK(stream(0) == RTSTATE_REFUSED && !card.writes);
-    --id.files.writes;
+    id.files.lost = 0;
     card.allow = false;
     CHECK(stream(0) == RTSTATE_REFUSED && !card.writes);
     card.allow = true;
@@ -560,6 +596,105 @@ void action_history() {
     }
 }
 
+void state_requests() {
+    std::uint32_t block[48];
+    for (const int write : {0, 1}) {
+        for (const unsigned mode : {0u, 1u, RT_SD_D2X}) {
+            rtstate_card_request(block, 4096, 9, mode, 123, 64, 0x90010000, write);
+            CHECK(block[0] == 7 && block[2] == 9 && block[6] == 4160);
+            CHECK(block[16] == 4192);
+            if (mode == RT_SD_D2X) {
+                CHECK(block[3] == (write ? 3u : 2u));
+                CHECK(block[4] == block[3] && block[5] == (write ? 0u : 1u));
+                CHECK(block[17] == 4 && block[18] == 4196 && block[19] == 4);
+                CHECK(block[20] == 0x10010000 && block[21] == 32768);
+                CHECK(block[24] == 123 && block[25] == 64);
+            } else {
+                CHECK(block[3] == 7 && block[4] == 2 && block[5] == 1);
+                CHECK(block[17] == 36 && block[18] == 0x10010000 && block[19] == 32768);
+                CHECK(block[20] == 4256 && block[21] == 16);
+                CHECK(block[24] == (write ? 25u : 18u));
+                CHECK(block[27] == (mode ? 123u : 123u * 512));
+                CHECK(block[28] == 64 && block[29] == 512 && block[30] == 0x90010000);
+            }
+        }
+    }
+}
+
+void shared_card() {
+    static rt_context ctx{};
+    static rt_fs_state st{};
+    static rt_rvz_state rvz{};
+    ctx.magic = RT_CONTEXT_MAGIC;
+    CHECK(rtstate_at_rest(&ctx, &st, &rvz));
+    for (auto* owner : {&ctx.pending[RT_MAX_PENDING - 1].in_use, &ctx.retry[0], &ctx.restart.asked,
+                        &st.fs.busy, &st.dead, &st.fs.volume.mutation_uncertain, &st.queue_count,
+                        &st.pend.in_use, &st.snoop[RT_FS_SNOOPS - 1].in_use, &st.job.tag.in_use,
+                        &st.deliver[RT_FS_DELIVERS - 1].in_use, &st.clone_pending, &st.copy_busy,
+                        &st.card_busy, &st.card_wanted, &st.cardlog_writing, &st.gate, &st.io_flags,
+                        &st.backing_off, &rvz.busy, &rvz.net_ahead}) {
+        *owner = 1;
+        CHECK(!rtstate_at_rest(&ctx, &st, &rvz));
+        *owner = 0;
+    }
+    st.wrote = RT_FS_WRITE_WITH_IOS;
+    CHECK(!rtstate_at_rest(&ctx, &st, &rvz));
+    st.wrote = 1;
+    const auto closed = rtstate_handles(&st.fs);
+    auto& file = st.fs.files[1];
+    file.in_use = 1;
+    file.fat.entry_dirty = 1;
+    CHECK(!rtstate_at_rest(&ctx, &st, &rvz));
+    file.fat.entry_dirty = 0;
+    CHECK(rtstate_at_rest(&ctx, &st, &rvz));
+    const auto open = rtstate_handles(&st.fs);
+    CHECK(open != closed);
+    const rtstate_open_save empty{file.generation, 0, 0};
+    file.fat.first_cluster = 42;
+    file.fat.size = 512;
+    CHECK(rtstate_same_save(&empty, &file));
+    const rtstate_open_save recorded{file.generation, 42, 512};
+    file.fat.size = 511;
+    CHECK(!rtstate_same_save(&recorded, &file));
+    file.fat.size = 1024;
+    CHECK(rtstate_same_save(&recorded, &file));
+    ++file.fat.first_cluster;
+    CHECK(!rtstate_same_save(&recorded, &file));
+    --file.fat.first_cluster;
+    ++file.generation;
+    CHECK(!rtstate_same_save(&recorded, &file));
+    --file.generation;
+    ++file.fat.cache_index;
+    ++file.fat.cache_cluster;
+    CHECK(rtstate_handles(&st.fs) == open);
+    ++st.fs.fs_fd;
+    CHECK(rtstate_handles(&st.fs) != open);
+    --st.fs.fs_fd;
+    for (auto* field : {&file.generation, &file.mode, &file.fat.entry_index,
+                        &file.fat.entry_lba, &file.fat.position, &st.fs.dirs[1].in_use}) {
+        ++*field;
+        CHECK(rtstate_handles(&st.fs) != open);
+        --*field;
+    }
+    file.in_use = 0;
+    ++st.fs.volume.alloc_hint;
+    CHECK(rtstate_handles(&st.fs) == closed);
+    CHECK(rtstate_boundary(65536, 0) == 0);
+    CHECK(rtstate_boundary(65536, 65568) == 8);
+    CHECK(rtstate_boundary(65536, 131104) == 16384);
+
+    riftwii::WiiStateFingerprint launch;
+    launch.bytes("ab", 2);
+    launch.bytes("c", 1);
+    auto changed = launch;
+    changed.field(file.fat.size);
+    CHECK(changed.sum != launch.sum);
+    riftwii::WiiStateFingerprint split;
+    split.bytes("a", 1);
+    split.bytes("bc", 2);
+    CHECK(split.sum != launch.sum);
+}
+
 void eligibility() {
     riftwii::WiiStateOptions options;
     CHECK(wii_state_refusal("SMNE01", options));
@@ -570,7 +705,7 @@ void eligibility() {
     CHECK(wii_state_refusal("????", options));
     CHECK(wii_state_refusal("RZDE01", options));
     for (bool* flag : {&options.riftplay, &options.lan, &options.code_build, &options.channel, &options.virtual_sd,
-                       &options.sd_image, &options.resident, &options.card_busy}) {
+                       &options.card_busy}) {
         *flag = true;
         CHECK(wii_state_refusal("RZTE01", options));
         *flag = false;
@@ -591,6 +726,8 @@ int main() {
     extension_keys();
     same_remotes();
     action_history();
+    state_requests();
+    shared_card();
     eligibility();
     return failures != 0;
 }

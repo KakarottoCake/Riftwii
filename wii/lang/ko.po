@@ -6795,8 +6795,8 @@ msgstr "치트 1개"
 msgid "{1} cheats"
 msgstr "치트 {1}개"
 
-msgid "Experimental. Hold - and + for one second with Down to save or Up to load."
-msgstr "실험 기능입니다. -와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다."
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "실험 기능입니다. -와 +를 아래와 함께 1초간 누르면 저장하고 위와 함께 누르면 불러옵니다. 이전 상태를 불러온 뒤 게임에서 저장하면 새 진행 상황을 덮어씁니다."
 
 msgid "Save states"
 msgstr "상태 저장"

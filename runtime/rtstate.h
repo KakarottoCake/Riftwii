@@ -9,7 +9,16 @@
 extern "C" {
 #endif
 
-#define RTSTATE_CODE_BYTES 16384u
+#define RTSTATE_CODE_BYTES 20992u
+#define RTSTATE_SHARE_OFFSET 158720u
+struct rtstate_share {
+    uint32_t context;
+    uint32_t first;
+    uint32_t end;
+    uint32_t launch;
+    uint32_t fingerprint_ms;
+};
+
 #define RTSTATE_WORK_BYTES 0x40000u
 #define RTSTATE_JUMPS 5u  /* controller, idle, submit, register write and reply */
 #define RTSTATE_MAGIC 0x52575436u
@@ -35,7 +44,8 @@ struct rtstate_history {
 enum rtstate_log_result {
     RTSTATE_FAILED, RTSTATE_FINISHED, RTSTATE_BUSY, RTSTATE_MISMATCH,
     RTSTATE_REPLACING, RTSTATE_LOST_DATA, RTSTATE_FILES_CHANGED, RTSTATE_REMOTE_CHANGED,
-    RTSTATE_REMOTE_RESTART, RTSTATE_REMOTE_PLAYERS, RTSTATE_REMOTE_SETTINGS
+    RTSTATE_REMOTE_RESTART, RTSTATE_REMOTE_PLAYERS, RTSTATE_REMOTE_SETTINGS,
+    RTSTATE_LAUNCH_CHANGED, RTSTATE_FILE_REPLACED
 };
 
 /* The Bluetooth device stays live when the game is restored. A matching
@@ -209,21 +219,47 @@ int rtstate_pairs(const struct rtstate_pending* p, const struct rtstate_request*
 int rtstate_retarget(struct rtstate_pending* p, const struct rtstate_request* saved);
 int rtstate_deliver(struct rtstate_pending* p, uint32_t* header, uint8_t* output, uint32_t room);
 
+#define RTSTATE_FILES_OFFSET 155648u
 #define RTSTATE_FILES 32u
 #define RTSTATE_PATH 64u
 
 struct rtstate_file {
     uint32_t mode;
     uint32_t position;
-    uint32_t opened;
+    uint32_t opened; /* 0 closed, 1 play log, 2 /dev/fs, 3 device, otherwise open generation */
     char path[RTSTATE_PATH];
+};
+
+struct rtstate_open_save {
+    uint32_t generation;
+    uint32_t first_cluster;
+    uint32_t size;
 };
 
 struct rtstate_files {
     struct rtstate_file file[RTSTATE_FILES];
-    uint32_t serial;
-    uint32_t writes;
+
+    uint32_t next_open;
     uint32_t lost;
+    struct rtstate_open_save resident[8];
+};
+
+/* Two five-sector images and one request per SDK queue slot fit between
+ * the shared launch record and the private reply buffers. */
+struct rtstate_file_io {
+    uint32_t address;
+    uint32_t command;
+    uint32_t fd;
+    uint32_t argument;
+    char path[RTSTATE_PATH];
+};
+
+struct rtstate_tracker {
+    union {
+        struct rtstate_files files;
+        uint32_t words[640];
+    } live, saved;
+    struct rtstate_file_io pending[64];
 };
 
 /* Call on completion with the command and path recorded at submission.
