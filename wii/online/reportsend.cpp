@@ -859,8 +859,8 @@ static std::string read_freeze_watch() {
         logf("RiftPlay: the last game's freeze watch was installed and saved a snapshot.\n");
         return text;
     } else {
-        logf("RiftPlay: the freeze watch left an unreadable record (read %d).\n", static_cast<int>(got));
-        if (got < 0) return {};
+        // Left there, it would also keep the next freeze from being recorded.
+        logf("RiftPlay: the freeze watch left an unreadable record (read %d); deleted.\n", static_cast<int>(got));
     }
     delete_record(RTFAULT_WATCH_PATH);
     return {};
