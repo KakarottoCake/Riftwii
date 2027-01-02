@@ -100,6 +100,7 @@ bool game_shares_music_beat(const std::string& game_id);
 bool game_polls_one_remote(const std::string& game_id);
 bool game_times_its_draw_wait(const std::string& game_id);
 bool game_leaves_timer_unset(const std::string& game_id);
+bool game_sets_a_beat_by_music(const std::string& game_id);
 bool game_resets_a_hung_chip(const std::string& game_id);
 bool game_records_freezes(const std::string& game_id);
 bool game_polls_connected_remotes(const std::string& game_id);

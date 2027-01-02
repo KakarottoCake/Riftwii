@@ -209,6 +209,17 @@ constexpr std::uint32_t kNewSpareWords[4] = {
 };
 std::uint32_t find_operator_new(const std::vector<CodeRange>& text);
 
+// Poserobics takes -1 to mean that the music position is unknown. If
+// playback has ended it skips the getter and releases an empty handle.
+// Check both functions, including the padding used by the replacement.
+std::uint32_t find_sequence_position(const std::vector<CodeRange>& text);
+constexpr std::uint32_t kSequenceDetachOffset = 0x300;
+struct SequencePatch {
+    std::uint32_t position[8];
+    std::uint32_t detach[16];
+};
+SequencePatch sequence_patch(std::uint32_t position);
+
 // Mario Strikers Charged's wait for the graphics chip to finish a frame. It
 // asks the clock (os_get_tick) over and over, and after a second takes the
 // chip for hung, throws away what it still has to draw and resets it.
