@@ -42,6 +42,19 @@ private:
     std::vector<std::uint8_t> data_;
 };
 
+// Bytes someone else holds, read where they are: for a program already in
+// memory, too big to copy on the Wii. They must outlive it.
+class MemoryView final : public ByteSource {
+public:
+    explicit MemoryView(const std::vector<std::uint8_t>& data) : data_(data) {}
+    std::uint64_t size() const override { return data_.size(); }
+    bool read(std::uint64_t offset, std::uint8_t* destination,
+              std::size_t length) const override;
+
+private:
+    const std::vector<std::uint8_t>& data_;
+};
+
 // Infinite zero source used for explicit zero-fill extents. The read overlay
 // only returns zeroes for regions past the original file; regions *inside*
 // the original file fall back to original bytes unless covered by an extent,

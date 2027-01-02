@@ -365,6 +365,18 @@ bool HidPadsConnected() {
     return false;
 }
 
+bool HidPadsOnlyControllersListed() {
+    // Full: a device may have been left out of it (KeepKnown).
+    if (g_catalog.known_count >= RTHID_KNOWN_MAX) return false;
+    bool adapter = false;
+    for (unsigned i = 0; i < g_catalog.known_count; ++i) {
+        const std::uint32_t id = g_catalog.known[i].vid_pid;
+        if (id == 0x057E0337u) adapter = true;
+        else if (rthid_find(&g_catalog, id) == nullptr) return false;
+    }
+    return adapter || HidPadsConnected();
+}
+
 void HidPadsCopyCatalog(rthid_catalog& out) {
     out = g_catalog;
     // Every layout was checked as it was packed (StoreMapping), so the games
@@ -378,13 +390,17 @@ void HidPadsCopyCatalog(rthid_catalog& out) {
 }
 
 void HidPadsPreload(bool refresh_devices) {
-    if ((g_preloaded && !refresh_devices) || Settings().usb_input == "off") return;
+    // USB input off: no mappings and no pads, but the adapter has its own
+    // setting, and a launch goes by what is plugged in now
+    // (HidPadsOnlyControllersListed).
+    const bool only_list = Settings().usb_input == "off";
+    if (only_list ? !refresh_devices || Settings().gc_adapter == "off" : g_preloaded && !refresh_devices) return;
     // Take the file buffer now, while the menu starts up with memory to
     // spare, so a controller connected later can't miss its file for want
     // of 8 KiB (the adapter's own scan has no later event to retry on).
     // Its own scope: this early try is optional, so failing it must not
     // count as the running launch's memory error.
-    {
+    if (!only_list) {
         OutOfMemoryScope optional_try;
         TextBuffer();
     }
@@ -407,6 +423,7 @@ void HidPadsPreload(bool refresh_devices) {
         // A previous menu list cannot prove a pad is still connected.
         HidPadsRemember(nullptr, 0);
     }
+    if (only_list) return;
     // libogc's /dev/usb/ven list, for wired Xbox 360 pads: every device
     // that is not HID, the libogc way (any class but HID).
     count = 0;

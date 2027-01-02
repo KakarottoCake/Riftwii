@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/dol.hpp"
 #include "riftwii/byteorder.hpp"
+#include "riftwii/checkedalloc.hpp"
+
+#include <algorithm>
+#include <vector>
 
 namespace riftwii {
 namespace {
@@ -199,6 +203,44 @@ bool parse_lenient_dol(const std::uint8_t* b, std::size_t length, DolHeader& out
 }
 
 }  // namespace
+
+bool dol_names(const ByteSource& source, std::uint64_t dol_offset, const DolHeader& dol, const std::string& name,
+               std::string& error) {
+    error.clear();
+    if (name.empty()) return false;
+    // The name between two zero bytes, looked for a piece at a time. Each
+    // piece starts with the end of the one before, so a name across two is
+    // found; a section starts after a zero byte that isn't in the file.
+    std::vector<std::uint8_t> wanted;
+    std::vector<std::uint8_t> piece;
+    constexpr std::size_t kPieceBytes = 32 * 1024;
+    if (!try_assign(wanted, name.size() + 2, std::uint8_t(0)) ||
+        !try_assign(piece, wanted.size() + kPieceBytes, std::uint8_t(0))) {
+        error = "no memory to look through the program";
+        return false;
+    }
+    std::copy(name.begin(), name.end(), wanted.begin() + 1);
+    const std::size_t carried_most = wanted.size() - 1;
+    for (const DolSection& section : dol.sections) {
+        if (!section.used() || section.is_text) continue;
+        piece[0] = 0;
+        std::size_t carried = 1;
+        for (std::uint32_t done = 0; done < section.size;) {
+            const std::size_t now = std::min<std::size_t>(kPieceBytes, section.size - done);
+            if (!source.read(dol_offset + section.offset + done, piece.data() + carried, now)) {
+                error = "the program's data can't be read";
+                return false;
+            }
+            done += static_cast<std::uint32_t>(now);
+            const auto end = piece.begin() + static_cast<std::ptrdiff_t>(carried + now);
+            if (std::search(piece.begin(), end, wanted.begin(), wanted.end()) != end) return true;
+            const std::size_t keep = std::min(carried_most, carried + now);
+            std::copy(end - static_cast<std::ptrdiff_t>(keep), end, piece.begin());
+            carried = keep;
+        }
+    }
+    return false;
+}
 
 bool parse_channel_program(const std::uint8_t* bytes, std::size_t length, DolHeader& out, std::string& format,
                            std::string& error) {

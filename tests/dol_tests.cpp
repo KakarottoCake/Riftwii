@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "riftwii/byteorder.hpp"
 #include "riftwii/dol.hpp"
+#include "riftwii/source.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -48,6 +50,54 @@ static void TestParse() {
     EXPECT_EQ(d.bss_size, 0x1000u);
     EXPECT_EQ(d.entry, 0x80004100u);
     EXPECT_EQ(d.image_size(), 0x2500ull);
+}
+
+// The path of a device a program opens, looked for in its data sections.
+static void TestNames() {
+    const std::string name = "/dev/usb/hid";
+    const auto program_with = [](const std::string& text, std::size_t at) {
+        Bytes file = MakeHeader();
+        file.resize(0x2500, 0x55);
+        std::copy(text.begin(), text.end(), file.begin() + static_cast<std::ptrdiff_t>(at));
+        return file;
+    };
+    const auto names = [&](const Bytes& file, std::uint64_t dol_offset, bool readable = true) {
+        riftwii::DolHeader d;
+        std::string error;
+        EXPECT_TRUE(riftwii::parse_dol_header(file.data() + dol_offset, riftwii::kDolHeaderBytes, d, error));
+        const bool found = riftwii::dol_names(riftwii::MemorySource(file), dol_offset, d, name, error);
+        EXPECT_EQ(error.empty(), readable);
+        // A pack's program is looked through where it is, with the same answer.
+        EXPECT_EQ(riftwii::dol_names(riftwii::MemoryView(file), dol_offset, d, name, error), found);
+        EXPECT_EQ(error.empty(), readable);
+        return found;
+    };
+    const std::string whole = std::string(1, '\0') + name + std::string(1, '\0');
+    EXPECT_TRUE(names(program_with(whole, 0x2200), 0));
+    EXPECT_TRUE(names(program_with(name + std::string(1, '\0'), 0x2100), 0));  // the section's first string
+    EXPECT_TRUE(names(program_with(whole, 0x2500 - whole.size()), 0));         // its last one
+    EXPECT_FALSE(names(program_with("", 0x2200), 0));
+    EXPECT_FALSE(names(program_with(whole, 0x1000), 0));                      // in the text section
+    EXPECT_FALSE(names(program_with(std::string(1, '\0') + name + "x", 0x2200), 0));  // a longer name
+    EXPECT_FALSE(names(program_with("x" + name + std::string(1, '\0'), 0x2200), 0));  // the end of one
+    // A DOL inside a disc's partition, not at its start.
+    Bytes disc(0x40, 0);
+    const Bytes program = program_with(whole, 0x2200);
+    disc.insert(disc.end(), program.begin(), program.end());
+    EXPECT_TRUE(names(disc, 0x40));
+    // Across every split of the pieces it is read in (32 KiB each).
+    for (std::size_t at = 0x8000 - whole.size() - 2; at <= 0x8002; ++at) {
+        Bytes big = MakeHeader();
+        Put32(big, 0xAC, 0x18000);
+        Put32(big, 0xD8, 0x80020000);
+        big.resize(0x2100 + 0x18000, 0x55);
+        std::copy(whole.begin(), whole.end(), big.begin() + static_cast<std::ptrdiff_t>(0x2100 + at));
+        EXPECT_TRUE(names(big, 0));
+    }
+    // Cut short: not known, and said so.
+    Bytes cut = program_with("", 0x2200);
+    cut.resize(0x2300);
+    EXPECT_FALSE(names(cut, 0, false));
 }
 
 static void TestRejections() {
@@ -175,6 +225,7 @@ static void TestChannelPrograms() {
 
 int main() {
     TestParse();
+    TestNames();
     TestRejections();
     TestChannelPrograms();
     if (g_failures) {

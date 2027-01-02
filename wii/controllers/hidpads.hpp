@@ -16,6 +16,11 @@ bool HidPadsWanted();
 // Launches need a mapped pad in the latest device list, not just config
 // files, or a wired Xbox 360 pad (built in, no config) in the ven list.
 bool HidPadsConnected();
+// Whether the last USB list shows the GameCube adapter or a controller
+// RiftWii plays, and nothing else that could be a game's own accessory (a
+// portal, an instrument, a keyboard). False when in doubt: no list, an
+// empty one, or one too long to know all of it.
+bool HidPadsOnlyControllersListed();
 // /dev/usb/ven's list from libogc (it lists every device that is not
 // HID): the Xbox 360 makers' devices in it count as pads plugged in.
 void HidPadsRememberVen(const rthid_device* devices, unsigned count);
