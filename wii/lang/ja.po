@@ -6795,8 +6795,14 @@ msgstr "1件のチート"
 msgid "{1} cheats"
 msgstr "{1}件のチート"
 
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "試験中。-と+を下と一緒に1秒押すと保存、上と一緒に押すと読み込みます。 古いステートを読み込んでゲーム内で保存すると、新しいセーブに上書きします。"
+
 msgid "Save states"
 msgstr "ステートセーブ"
+
+msgid "Not with cheats"
+msgstr "チートとは使えません"
 
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "ゲーム中にL、R、Zと下を少し押し続けると保存、L、R、Zと上で戻ります。"

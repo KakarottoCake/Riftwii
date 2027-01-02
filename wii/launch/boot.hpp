@@ -150,11 +150,16 @@ struct BootOptions {
     // from by the runtime (requires install_resident and the card; the
     // folder is created when missing). Empty: the save stays on NAND.
     std::string savegame_dir;
+    // Where d2x's NAND emulation keeps the save instead (savegame_dir is
+    // empty then): folder, partition and scope, to tell save states apart.
+    std::string d2x_save_place;
     // <savegame clone>: when the folder is created at this launch (or a
     // hidden marker in it says an earlier clone did not run to its end),
     // the runtime copies the title's NAND save into it before the game's
     // first request. Any other existing folder is used as it is.
     bool savegame_clone = false;
+    // The packs' files as CompiledMod::state_files, for the save states.
+    std::uint32_t state_files = 0;
     // And when the folder exists but holds no save (only for the shared
     // emulated NAND, whose other loader makes the game's folder up front).
     bool savegame_clone_empty = false;
@@ -215,6 +220,7 @@ struct LaunchExtras {
     std::string gc_lan;
     std::string gc_lan_host;
     std::string gc_save_states;  // the page's Save states, likewise
+    bool wii_save_states = false;  // the same of a Wii game
     GcAdapterMode gc_adapter = GcAdapterMode::Off;
     bool gc_adapter_forced = false;     // the setting is On: the adapter is tried where Automatic leaves it off
     VideoSettings video;  // its target is set at boot, from its mode
@@ -300,6 +306,10 @@ struct LaunchExtras {
     std::vector<std::string> restart_args;
 };
 void SetLaunchExtras(LaunchExtras extras);
+// The game's disc image, with a sum of what identifies its contents (0: none).
+// A later call replaces an earlier, failed try.
+void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t content);
+void RecordStateGroups(const std::vector<std::uint8_t>& groups);
 // What SetLaunchExtras set, for a launch that does not go through
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to
 // the gamecube plugin).

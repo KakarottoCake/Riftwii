@@ -5,6 +5,8 @@
  * blobs must not have. */
 #include "rtpro.h"
 
+#include "rtcipher.h"
+
 /* HID over L2CAP: the first byte of a report on the interrupt channel. */
 #define HID_INPUT 0xA1u
 #define HID_OUTPUT 0xA2u
@@ -85,67 +87,12 @@ void rtpro_set_tables(struct rtpro_state* st, const uint8_t* tables) { st->table
 
 /* Encryption ---------------------------------------------------------- */
 
-static uint8_t rotate_right(uint32_t v, uint32_t n) {
-    n &= 7u;
-    return (uint8_t)((v >> n) | (v << ((8u - n) & 7u)));
-}
-
-/* The key's 16 bytes (as written from 0xA40040) into the two tables,
- * through the game's lookup tables: the first ten bytes, reversed, are a
- * random part; the last six, reversed, are the key proper, which the
- * random part and one row of the answer table must give back (that row's
- * number picks the pair of table boxes). 0 when no row does. */
-static int make_tables(const uint8_t* tables, const uint8_t* written, uint8_t* xor_table, uint8_t* add_table) {
-    const uint8_t* keybox = tables + 48;
-    uint8_t rnd[10], key[6], t[10], k[6];
-    uint32_t i, row;
-    for (i = 0; i < 10u; ++i) rnd[i] = written[9u - i];
-    for (i = 0; i < 6u; ++i) key[i] = written[15u - i];
-    for (i = 0; i < 10u; ++i) t[i] = keybox[rnd[i]];
-    for (row = 0; row < 7u; ++row) {
-        const uint8_t* ans = tables + 6u * row;
-        k[0] = (uint8_t)((uint8_t)(rotate_right(ans[0] ^ t[5], t[2]) - t[9]) ^ t[4]);
-        k[1] = (uint8_t)((uint8_t)(rotate_right(ans[1] ^ t[1], t[0]) - t[5]) ^ t[7]);
-        k[2] = (uint8_t)((uint8_t)(rotate_right(ans[2] ^ t[6], t[8]) - t[2]) ^ t[0]);
-        k[3] = (uint8_t)((uint8_t)(rotate_right(ans[3] ^ t[4], t[7]) - t[3]) ^ t[2]);
-        k[4] = (uint8_t)((uint8_t)(rotate_right(ans[4] ^ t[1], t[6]) - t[3]) ^ t[4]);
-        k[5] = (uint8_t)((uint8_t)(rotate_right(ans[5] ^ t[7], t[8]) - t[5]) ^ t[9]);
-        if (k[0] != key[0] || k[1] != key[1] || k[2] != key[2] || k[3] != key[3] || k[4] != key[4] ||
-            k[5] != key[5])
-            continue;
-        {
-            const uint8_t* a = tables + 48u + 256u * (1u + row);
-            const uint8_t* b = a + 256u;
-            add_table[0] = a[key[4]] ^ b[rnd[3]];
-            add_table[1] = a[key[2]] ^ b[rnd[5]];
-            add_table[2] = a[key[5]] ^ b[rnd[7]];
-            add_table[3] = a[key[0]] ^ b[rnd[2]];
-            add_table[4] = a[key[1]] ^ b[rnd[4]];
-            add_table[5] = a[key[3]] ^ b[rnd[9]];
-            add_table[6] = a[rnd[0]] ^ b[rnd[6]];
-            add_table[7] = a[rnd[1]] ^ b[rnd[8]];
-            xor_table[0] = a[key[0]] ^ b[rnd[1]];
-            xor_table[1] = a[key[5]] ^ b[rnd[4]];
-            xor_table[2] = a[key[3]] ^ b[rnd[0]];
-            xor_table[3] = a[key[2]] ^ b[rnd[9]];
-            xor_table[4] = a[key[4]] ^ b[rnd[7]];
-            xor_table[5] = a[key[1]] ^ b[rnd[8]];
-            xor_table[6] = a[rnd[3]] ^ b[rnd[5]];
-            xor_table[7] = a[rnd[2]] ^ b[rnd[6]];
-        }
-        return 1;
-    }
-    return 0;
-}
-
 static uint8_t encrypt_byte(const struct rtpro_link* l, uint8_t v, uint32_t address) {
-    const uint32_t i = address & 7u;
-    return (uint8_t)((uint8_t)(v - l->add_table[i]) ^ l->xor_table[i]);
+    return rtcipher_scramble(l->xor_table, l->add_table, v, address);
 }
 
 static uint8_t decrypt_byte(const struct rtpro_link* l, uint8_t v, uint32_t address) {
-    const uint32_t i = address & 7u;
-    return (uint8_t)((v ^ l->xor_table[i]) + l->add_table[i]);
+    return rtcipher_plain(l->xor_table, l->add_table, v, address);
 }
 
 /* A write the game sends to the extension's registers: what it means for
@@ -190,7 +137,7 @@ static uint32_t extension_write(struct rtpro_state* st, struct rtpro_link* l, ui
         l->encrypted = 1;
         st->keys++;
     } else if (l->cipher == RTPRO_ARMED && l->key_parts == 0xFFFFu) {
-        if (st->tables && make_tables(st->tables, l->key, l->xor_table, l->add_table)) {
+        if (st->tables && rtcipher_tables(st->tables, l->key, l->xor_table, l->add_table)) {
             l->cipher = RTPRO_KEYED;
             st->keys++;
         } else {

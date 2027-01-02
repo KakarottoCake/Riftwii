@@ -198,6 +198,7 @@ struct GameSettings {
     // SD card and listens for its buttons in the game; "off", the default,
     // leaves the game without them.
     std::string gc_save_states = "off";
+    bool wii_save_states = false;
     // GameCube Broadband Adapter LAN play (docs/GCNET.md, stage 4):
     // "off" (default), "lan" (this network), "host" (host over the internet),
     // "join" (join a host over the internet at gc_lan_host).

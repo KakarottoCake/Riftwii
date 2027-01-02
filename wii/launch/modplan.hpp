@@ -37,6 +37,9 @@ struct CompiledMod {
     // files' paths and sizes.
     NetPackList netplay_packs;
     std::uint32_t files_print = 2166136261u;
+    // The same for the save states, of every file looked up: path, size,
+    // date and first block.
+    std::uint32_t state_files = 0;
     std::vector<WiinetPackFile> netplay_media;
     std::vector<rt_entry> entries;
     // Bytes the table serves from memory: small files on an NTFS USB drive,

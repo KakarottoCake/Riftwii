@@ -40,6 +40,15 @@ inline std::vector<CodeRange> loaded_ranges(const DolHeader& dol, DolRanges whic
     return ranges;
 }
 
+struct StateHooks {
+    std::uint32_t buttons = 0;
+    std::uint32_t idle = 0;  // call that enables interrupts before polling for a thread
+    std::uint32_t reply = 0;
+    std::uint32_t submit = 0;
+};
+
+StateHooks find_state_hooks(const std::vector<CodeRange>& text, std::string& error);
+
 struct IpcSymbols {
     std::uint32_t ioctl_async = 0;
     unsigned ioctl_async_commands = 0;  // distinct DI commands whose sites agree

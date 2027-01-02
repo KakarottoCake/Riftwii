@@ -44,6 +44,10 @@ struct ImageGame {
     int wbfs_slot = -1;
     std::uint64_t wbfs_partition_lba = 0;
     D2xFragmentList fragments;
+    // Its files' sizes and dates when it was opened, for the save states: one
+    // made with another image must not be loaded.
+    std::uint64_t image_bytes = 0;
+    std::uint64_t image_dates = 0;
     // Header read and fragment list built. An image whose name carries its
     // ID is listed without being opened (a drive can hold hundreds);
     // check_image_game opens it when it is picked.
@@ -341,9 +345,10 @@ bool slot_has_ticket(int slot);
 //
 // `riftwii_adapter`: false when RiftWii's own adapter code stays out of the
 // game (CTGP-R started natively drives the adapter itself), so the adapter
-// does not move a base-58 slot first (#716).
+// does not move a base-58 slot first (#716). `log`: false when the menu only
+// asks what a launch would do.
 std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd = false,
-                                  bool riftwii_adapter = true);
+                                  bool riftwii_adapter = true, bool log = true);
 
 // Automatic channel choices, with SD-capable bases first for a copied NAND
 // on SD. The caller adds any explicit player choice before these slots.

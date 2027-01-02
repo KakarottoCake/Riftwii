@@ -78,6 +78,7 @@
 #include "bannersound.hpp"
 #include "riftwii/gxpatches.hpp"
 #include "riftwii/offlinegames.hpp"
+#include "riftwii/wiistate.hpp"
 #include "riftwii/miidb.hpp"
 #include "riftwii/titles.hpp"
 #include "riftwii/homeorder.hpp"
@@ -11879,7 +11880,7 @@ struct RowRef {
 	enum class What { Mods, Saves, Cheats, Width, Deflicker, Borders, VideoMode, RegionVideo, Aspect, Rumble, Speaker, GameCrashLogs, GcControllers,
 		RegionStrings, Language, Cios, NandSource, Server, Favorite, Pack, Option, Note, ResetOptions,
 		AddCodes, ForgetCodes, MakeImage, Cover, Memory, About, GcDiscReads, GcCard, GcProgressive, GcWidescreen, GcLan, GcLanPublic,
-		GcSharp, GcWidth, GcSpeed, GcVolume, GcSaveStates, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
+		GcSharp, GcWidth, GcSpeed, GcVolume, GcSaveStates, WiiSaveStates, GcLanguage, GcControls, SaveTile, RenameTile, RemoveTile, CodeStart, CrashLogs,
 		CoverSet, CoverPick, GameTdbEntry, GetMods, ShowAdvanced } what = What::Note;
 	std::size_t pkg = 0, opt = 0;
 };
@@ -12340,6 +12341,12 @@ bool riftwii::wii::NetplayPackList(const FrontendState& state, NetPackList& pack
 	return true;
 }
 
+// Both put code into the game at the same place.
+static bool CheatsStopSaveStates(const FrontendState& state)
+{
+	return state.model.game.cheats && !AppliedCheatNames(state).empty();
+}
+
 static std::string CheatsValue(const riftwii::GameSettings& g, const std::set<std::string>& picked)
 {
 	if (!g.cheats) return tr("Off");
@@ -12369,6 +12376,38 @@ static void SetMemoryRowValue(FlowRow& memory, const riftwii::ExtrasBudget& budg
 	memory.value = tr("about {1} KB", {std::to_string(riftwii::whole_kb(budget.total()))});
 	if (budget.heavy()) memory.value += std::string(" ") + tr("(a lot)");
 	memory.on = budget.heavy();
+}
+
+// Mirror the image launch's choice of save provider. The final check
+// still runs after IOS has accepted or declined the requested mount.
+static bool StateCardHeldForSaves(const FrontendState& state)
+{
+	if (!state.use_sd && !state.use_usb) return false;
+	const auto* image = SelectedImage(state);
+	if (!image || !image->title_id || image->format == riftwii::UsbImageFormat::Rvz) return false;
+	const auto mode = riftwii::wii::EffectiveSaveMode(state);
+	if (mode == "nand" || !state.model.pack_save_owner().empty()) return false;
+	if (riftwii::wii::running_in_dolphin()) return false;
+	for (const auto& pack : state.model.selections())
+		if (!riftwii::is_usb_path(pack.xml_sd_path)) return false;
+	if (mode == "emunand") {
+		const auto& shared = SharedNandFor(state.game_id, false);
+		if (shared.usable && riftwii::shared_nand_on_usb(shared.folder)) return false;
+	}
+	// A game on the SD card with a known cIOS: d2x keeps the saves there
+	// only on base 56 or 57, and RiftWii does on another (launchrun.cpp).
+	// With none chosen, the first one the launch tries counts.
+	if (image->device == riftwii::wii::ImageDevice::Sd) {
+		const int picked = riftwii::effective_game_cios(state.model.game, riftwii::wii::Settings());
+		int slot = picked != 0 ? picked : riftwii::wii::MenuCiosSlot();
+		if (slot == 0) {
+			const auto order = riftwii::wii::image_cios_order(*image, 0, true, true, false);
+			if (!order.empty()) slot = order.front();
+		}
+		const int base = riftwii::wii::d2x_base(slot);
+		if (base != 0 && base != 56 && base != 57) return false;
+	}
+	return true;
 }
 
 // `settingsOnly`: the Game settings page's rows (the picture, the language
@@ -12669,6 +12708,21 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		heading(tr("Picture"));
 		show({W::Width, W::Deflicker, W::Borders, W::VideoMode, W::RegionVideo, W::Aspect});
 		heading(tr("Other"));
+		riftwii::WiiStateOptions states;
+		states.enabled = true;
+		states.channel = state.use_channel;
+		states.code_build = ctgprOn || !CodeModsOn(state).empty();
+		states.riftplay = riftwii::wii::NetplayArmed();
+		states.card_busy = state.use_share || StateCardHeldForSaves(state);
+		if (!riftwii::wii_state_refusal(state.game_id, states)) {
+			const bool on = state.model.game.wii_save_states;
+			FlowRow row = MenuRow(FlowRow::Kind::Toggle, tr("Save states"), on ? tr("On") : tr("Off"), on);
+			if (CheatsStopSaveStates(state)) {
+				row = MenuRow(FlowRow::Kind::Option, tr("Save states"), tr("Not with cheats"), false);
+				row.dim = true;
+			}
+			append(W::WiiSaveStates, row);
+		}
 		if (settingsOnly && GameRowNotApplied(state.game_id, W::Cheats)) show({W::Cheats});
 		show({W::Language, W::RegionStrings, W::Cios, W::Server, W::Rumble, W::Speaker, W::GameCrashLogs, W::GcControllers});
 	}
@@ -19010,6 +19064,7 @@ static int ChangedGameSettings(const riftwii::GameSettings& g, const std::string
 	if (g.gc_speed == "60") ++changed;
 	if (riftwii::gc_volume_boost_db(g) != 0) ++changed;
 	if (g.gc_save_states == "on") ++changed;
+	if (g.wii_save_states) ++changed;
 	if (g.rumble == "off") ++changed;
 	if (g.speaker == "off") ++changed;
 	if (g.crash_logs == "off") ++changed;
@@ -19698,6 +19753,8 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 				say(tr("Choose 60 Hz for smoother play if the game and TV support it."));
 			else if (ref.what == RowRef::What::GcVolume)
 				say(tr("Makes quiet games louder. At +6 dB, loud sounds may sound rough."));
+			else if (ref.what == RowRef::What::WiiSaveStates)
+				say(tr("Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."));
 			else if (ref.what == RowRef::What::GcSaveStates)
 				say(tr("In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."));
 			else if (ref.what == RowRef::What::GcLanguage)
@@ -19978,6 +20035,10 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcSharp) game.gc_sharp = game.gc_sharp == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::GcSaveStates)
 				game.gc_save_states = game.gc_save_states == "on" ? "off" : "on";
+			else if (ref.what == RowRef::What::WiiSaveStates)
+			{
+				if (!CheatsStopSaveStates(state)) game.wii_save_states = !game.wii_save_states;
+			}
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
 			else if (ref.what == RowRef::What::GcVolume) game.gc_volume = StepValue(kGcVolumeChoices, game.gc_volume, direction);

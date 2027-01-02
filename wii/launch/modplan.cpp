@@ -33,6 +33,7 @@
 #include "riftwii/patch.hpp"
 #include "riftwii/redirect.hpp"
 #include "riftwii/source.hpp"
+#include "riftwii/wiistate.hpp"
 #include "sdfile.hpp"
 #include "textfile.hpp"
 #include "umsdev.hpp"
@@ -104,6 +105,7 @@ public:
         dol_offset_ = offset;
         dol_size_ = size;
     }
+    std::uint32_t state_files() const { return state_files_.sum; }
 
     OpenStatus open_disc(const std::string& disc_path, std::unique_ptr<ByteSource>& out,
                          std::string& error) override {
@@ -150,6 +152,8 @@ public:
                     error = "'" + key + "' is a directory";
                     return OpenStatus::Invalid;
                 }
+                record_file(key, file.entry.size, file.entry.modified,
+                            file.fragments.empty() ? 0 : static_cast<std::uint32_t>(file.fragments.front().sector));
                 found = usb_files_.emplace(key, std::move(file)).first;
             }
             auto source = std::make_unique<UsbFileSource>(found->second, *volume);
@@ -171,6 +175,9 @@ public:
                 error = "external file '" + sd_path + "' " + to_string(status) + ": " + error;
                 return status;
             }
+            const auto& entry = file.entry;
+            record_file(key, entry.size, (std::uint32_t(entry.write_date) << 16) | entry.write_time,
+                        entry.first_cluster);
             found = files_.emplace(key, std::move(file)).first;
         }
         auto source = std::make_unique<SdFileSource>(found->second);
@@ -230,6 +237,15 @@ public:
     }
 
 private:
+    // Noted at the lookup: opening thousands of files again at the launch
+    // would take as long as the compile.
+    void record_file(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t first) {
+        state_files_.list(path);
+        state_files_.field(size);
+        state_files_.field(modified);
+        state_files_.field(first);
+    }
+
     const Fst& fst_;
     std::uint64_t dol_offset_ = 0;
     std::uint64_t dol_size_ = 0;
@@ -240,6 +256,7 @@ private:
     };
     std::map<std::string, Fat32File> files_;  // node-based: the sources keep references
     std::map<std::string, VolumeFile> usb_files_;
+    WiiStateFingerprint state_files_;
     std::map<const ByteSource*, Placed> sources_;
 };
 
@@ -886,6 +903,7 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     drop_lone_missing_folders(mod.missing_inputs);
     if (files.empty()) {
         apply_shifts(shifts, fst, mod);
+        mod.state_files = provider.state_files();
         out = std::move(mod);
         error.clear();
         return true;
@@ -1123,6 +1141,7 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     }
     if (layouts.empty()) {  // every file patch was skipped above
         apply_shifts(shifts, fst, mod);
+        mod.state_files = provider.state_files();
         out = std::move(mod);
         error.clear();
         return true;
@@ -1183,6 +1202,7 @@ bool compile_packages(const std::vector<PackageSelection>& packages, const DiscP
     if (!in_memory.empty())
         mod.notes.push_back(std::to_string(in_memory.size()) + " bytes of small NTFS files go into memory");
     apply_shifts(shifts, fst, mod);
+    mod.state_files = provider.state_files();
     out = std::move(mod);
     error.clear();
     return true;

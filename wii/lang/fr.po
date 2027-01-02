@@ -6795,8 +6795,14 @@ msgstr "1 code"
 msgid "{1} cheats"
 msgstr "{1} codes"
 
+msgid "Experimental. Hold - and + for one second with Down to save or Up to load. Saving in-game after loading an older state replaces newer progress."
+msgstr "Expérimental. Maintenez - et + une seconde avec Bas pour sauvegarder ou Haut pour charger. Sauvegarder dans le jeu après avoir chargé un ancien état remplace la progression récente."
+
 msgid "Save states"
 msgstr "États sauvegardés"
+
+msgid "Not with cheats"
+msgstr "Pas avec des triches"
 
 msgid "In the game, hold L, R, Z and Down for a moment to save, or L, R, Z and Up to go back."
 msgstr "En jeu, maintenez L, R, Z et Bas un instant pour sauvegarder, ou L, R, Z et Haut pour revenir."

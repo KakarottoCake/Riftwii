@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -112,6 +113,14 @@
 #include "nanduse.hpp"
 #include "nandpermissions.hpp"
 #include "netplaylist.hpp"
+
+#include "riftwii_state_bin.h"
+#include "riftwii_stub_bin.h"
+#include "riftwii/returnstub.hpp"
+#include "riftwii/wiistate.hpp"
+#include "riftwii/hbmsearch.hpp"
+#include "hookmemory.hpp"
+#include "rtstate.h"
 
 namespace riftwii::wii {
 
@@ -201,6 +210,18 @@ bool aligned32(const void* p) { return (reinterpret_cast<std::uintptr_t>(p) & 31
 
 // What the menu adds to the launch (SetLaunchExtras).
 LaunchExtras g_extras;
+bool state_requested = false;
+struct StateCard {
+    rtstate_history history{};
+    WiiStateFingerprint fingerprint;
+    std::uint64_t ticks = 0;
+    std::uint32_t sector = 0;  // the state file's first, 0 for none
+    std::vector<rtstate_run> runs;  // all of the file's pieces, in file order
+    std::string problem;            // why there is no sector, when it is known
+    WiiStateFingerprint image;      // the game's image file, set anew by each try to open it
+    bool existing = false;
+};
+StateCard state_card;
 // Whether the card and boot.log are still up (see release_card_and_log).
 bool g_card_live_for_log = false;
 // A code build's virtual SD card (wii/hooks/vsdhook.hpp), found before the
@@ -1124,7 +1145,8 @@ VideoTarget resolve_video_target(VideoMode mode, char region, bool progressive_o
 // Picks the VI mode the game will find configured and records it in the
 // low-memory global the SDK reads (0x800000CC). A chosen video mode
 // decides it, and becomes the target the game's tables are converted to.
-void configure_video_for_game(char region) {
+// Returns the picked mode's TV mode.
+std::uint32_t configure_video_for_game(char region) {
     const bool component = VIDEO_HaveComponentCable();
     const bool progressive_ok = CONF_GetProgressiveScan() > 0 && component;
     // Keep the same initial system video state as a launch with the
@@ -1150,7 +1172,7 @@ void configure_video_for_game(char region) {
         VIDEO_SetBlack(true);
         VIDEO_Flush();
         VIDEO_WaitVSync();
-        return;
+        return forced->viTVMode;
     }
     const bool progressive = progressive_ok;
     const bool pal60 = CONF_GetEuRGB60() > 0;
@@ -1184,6 +1206,7 @@ void configure_video_for_game(char region) {
     VIDEO_SetBlack(true);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+    return mode->viTVMode;
 }
 
 }  // namespace
@@ -1880,6 +1903,13 @@ public:
 
 // The extras' blobs as planned, each below the one before.
 struct GameExtras {
+    std::string state_refusal;
+    std::uint32_t state_sample_bytes = 0;
+    std::uint32_t state_tables = 0;  // the extension encryption's lookup tables in the game, 0 for none
+    std::uint32_t state_base = 0;
+    std::uint32_t state_end = 0;
+    std::uint32_t state_sites[5]{};
+    std::uint32_t state_first[5]{};
     PadHook pad;
     ShotHook shot;
     FaultHook fault;
@@ -1894,10 +1924,14 @@ struct GameExtras {
     // rewrites, for the clean-up after the codes' run (riftwii/codeledger.hpp).
     CodeLedger ledger;
 
-    bool any() const { return pad.active || shot.active || fault.active || wlog.active || wiinet.active; }
+    bool any() const {
+        if (state_base) return true;
+        return pad.active || shot.active || fault.active || wlog.active || wiinet.active;
+    }
     // `with_wlog` false: all but the Wii Remote log's blob (a code build's
     // translator alone can come out after the codes' run, #710).
     bool has_mem2_extra_code(bool with_wlog = true) const {
+        if (state_base) return true;
         return (shot.active && shot.veneer != 0) || (fault.active && fault.veneer != 0) ||
                (with_wlog && wlog.active && wlog.veneer != 0) || (wiinet.active && wiinet.veneer != 0);
     }
@@ -1914,6 +1948,7 @@ struct GameExtras {
     // The MEM2 arena's start above the highest blob's state; `none` when
     // there is none.
     std::uint32_t arena2_lo(std::uint32_t none) const {
+        if (state_base) return state_end;
         if (wiinet.active) return wiinet.new_arena2_lo;
         if (wlog.active) return wlog.new_arena2_lo;
         if (fault.active) return fault.new_arena2_lo;
@@ -1935,6 +1970,10 @@ struct GameExtras {
     // Remote log's code (and their state with `with_state`), for keeping
     // patches and codes off them.
     void add_ranges(std::vector<MemoryRegion>& out, bool with_state) const {
+        if (state_base) {
+            out.push_back({state_base, state_end - state_base});
+            out.push_back({kPadVeneers, 80});
+        }
         if (pad.active) {
             out.push_back(MemoryRegion{pad.code_base, pad.code_bytes});
             if (with_state) out.push_back(MemoryRegion{pad.state_base, pad.state_bytes});
@@ -1988,6 +2027,563 @@ bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
             text.push_back({section.address, reinterpret_cast<const std::uint8_t*>(section.address), section.size});
     }
     scan = scan_mem2_code(text);
+    return true;
+}
+
+// The first cache line holds the marker and counters. Each 32-byte entry
+// follows a veneer which has already put that entry's address in r12.
+constexpr std::uint32_t kProbeBytes = 480;
+
+// The SDK's SD card driver opens the slot by this name.
+bool game_has_sd_driver(const DolHeader& dol) {
+    static const char kSlot[] = "/dev/sdio/slot0";
+    for (std::size_t i = 0; i < kDolSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (!s.used() || s.size < sizeof kSlot) continue;
+        const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
+        if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
+    }
+    return false;
+}
+
+void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras& out, const StateHooks& hooks) {
+    if (out.pad.veneer == kPadVeneers || !g_extras.cheat_gct.empty()) {
+        logf("Wii states: the low jump area is in use.\n");
+        return;
+    }
+    std::string why;
+    if (!hooks.submit) return;
+    // Also when the adapter's code is planned in MEM2 and brings its own
+    // mappings: its hook can still fail to go in.
+    if (!scan_extras_mem2_code(dol, out.mem2_extra_code) || !mem2_extra_code_known(out.mem2_extra_code, why)) {
+        out.state_refusal = why;
+        logf("Wii states: cannot run code in MEM2. %s\n", why.c_str());
+        return;
+    }
+    // A state holds MEM2 up to where most IOS versions begin. Where the
+    // game's part ends lower, loading one would write over the running IOS.
+    if (read32(0x80003134) != 0x93600000u) {
+        logf("Wii states: the game's memory ends at %08x with this IOS, and states need 93600000.\n", read32(0x80003134));
+        return;
+    }
+    const auto base = align_up(out.arena2_lo(ctx.arena2_lo));
+    const auto end = base + kProbeBytes + align_up(riftwii_state_bin_size) + RTSTATE_WORK_BYTES;
+    // The code goes in while RiftWii still runs, so it stays below RiftWii's
+    // own memory, also after a pack's large files at the bottom of MEM2.
+    if (base < 0x90000000u || base >= 0x94000000u || end > mem::kMem2Floor || end > read32(0x80003128) ||
+        end > out.arena2_hi(read32(0x80003128))) {
+        logf("Wii states: no room at the bottom of MEM2 (%08x).\n", base);
+        return;
+    }
+    for (const auto& patch : *ctx.memory_patches) {
+        if (raw_overlap(patch, base, end - base) || raw_overlap(patch, kPadVeneers, 80)) {
+            logf("Wii states: a pack uses the hook area.\n");
+            return;
+        }
+    }
+    out.state_sites[0] = hooks.idle;
+    out.state_sites[1] = hooks.buttons;
+    out.state_sites[2] = hooks.reply;
+    out.state_sites[3] = hooks.submit;
+    // Keep the SDK's own pointer in its queue. Substitute the private
+    // address only at the indexed IPC register store after the reader.
+    const auto writer = hooks.reply + 16;
+    const auto text = loaded_ranges(dol, DolRanges::Text);
+    if (!std::any_of(text.begin(), text.end(), [writer](const CodeRange& r) {
+            return writer >= r.address && writer + 16 <= r.address + r.size;
+        }) || read32(writer) != 0x5460103Au || read32(writer + 4) != 0x3C60CD00u ||
+        read32(writer + 8) != 0x7C83012Eu || read32(writer + 12) != 0x4E800020u) {
+        logf("Wii states: could not identify the IPC register writer.\n");
+        return;
+    }
+    out.state_sites[4] = writer;
+    out.state_sample_bytes = find_kpad_read(text).status_bytes;
+    std::vector<CodeSpan> sections;
+    for (const DolSection& section : dol.sections) {
+        if (section.used())
+            sections.push_back({reinterpret_cast<std::uint8_t*>(section.address), section.size, section.address});
+    }
+    out.state_tables = find_extension_tables(sections);
+    out.state_first[4] = read32(writer);
+    out.state_base = base;
+    out.state_end = end;
+}
+
+// Check ownership before handing raw sectors to the game. A foreign file at
+// this path must never become a target for raw sector writes.
+// Keep the return code out of both the restored image and the SD buffers.
+// On a console without the channel the empty stub asks IOS to restart.
+void prepare_state_exit(std::uint32_t workspace) {
+    auto* image = reinterpret_cast<void*>(workspace - RTSTATE_EXIT_OFFSET);
+    static_assert(riftwii_stub_bin_size <= RTSTUB_LIMIT - RTSTUB_BASE);
+    std::memset(image, 0, RTSTUB_LIMIT - RTSTUB_BASE);
+    std::memcpy(image, riftwii_stub_bin, riftwii_stub_bin_size);
+    const u64 title = ChannelTitle();
+    static tikview view ATTRIBUTE_ALIGN(32);
+    u32 count = 0;
+    if (title && ES_GetNumTicketViews(title, &count) >= 0 && count &&
+        ES_GetTicketViews(title, &view, 1) >= 0) {
+        ReturnStubTitle target;
+        target.title = title;
+        std::memcpy(target.view.data(), &view, sizeof(view));
+        std::string error;
+        const auto filled = fill_return_stub(riftwii_stub_bin, riftwii_stub_bin_size, {target}, error);
+        if (!filled.empty()) std::memcpy(image, filled.data(), filled.size());
+    }
+    DCFlushRange(image, RTSTUB_LIMIT - RTSTUB_BASE);
+}
+
+void report_state_actions(FILE* file, const rtstate_history& history) {
+    if (history.magic != RTSTATE_MAGIC) return;
+    for (const auto& entry : history.recent) {
+        if (entry.action != RTSTATE_SAVE && entry.action != RTSTATE_LOAD) continue;
+        const char* result = "failed";
+        if (entry.result == RTSTATE_FINISHED) result = "finished";
+        if (entry.result == RTSTATE_BUSY) result = "stopped because the game was busy";
+        if (entry.result == RTSTATE_MISMATCH) result = "stopped because the state did not match";
+        if (entry.result == RTSTATE_REPLACING) result = "started replacing memory and did not finish";
+        if (entry.result == RTSTATE_LOST_DATA) result = "lost the state data during restore and left the game";
+        if (entry.result == RTSTATE_REMOTE_CHANGED)
+            result = "stopped because the Wii Remote connection or reporting mode changed";
+        if (entry.result == RTSTATE_REMOTE_PLAYERS)
+            result = "stopped because player assignments could not be verified after restarting";
+        if (entry.result == RTSTATE_REMOTE_SETTINGS)
+            result = "stopped because the Wii Remote accessory, lights, speaker or infrared status changed";
+        if (entry.result == RTSTATE_REMOTE_RESTART)
+            result = "stopped because the Nunchuk or other accessory could not be matched to the one at the save";
+        if (entry.result == RTSTATE_FILES_CHANGED)
+            result = "stopped because open files or their positions could not be matched";
+        if (entry.result == RTSTATE_LAUNCH_CHANGED)
+            result = "stopped because RiftWii's version, the pack, options, patches or game image changed";
+        if (entry.result == RTSTATE_FILE_REPLACED)
+            result = "stopped because an open file was replaced, got shorter or could not be verified";
+        if (!file) {
+            logf("Wii states: %s %s. It waited %u ms and ran for %u ms.\n",
+                 entry.action == RTSTATE_SAVE ? "Saving" : "Loading", result, entry.wait_ms, entry.elapsed_ms);
+            continue;
+        }
+        std::fprintf(file, "Wii states: %s %s. It waited %u ms and ran for %u ms.\n",
+                     entry.action == RTSTATE_SAVE ? "Saving" : "Loading", result, entry.wait_ms, entry.elapsed_ms);
+    }
+}
+
+std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstate_history& history) {
+    const auto path = "sd:/riftwii/wii/states/" + g_extras.game_id + ".state";
+    if (!make_directories(path)) return 0;
+    std::vector<std::uint8_t> zero;
+    if (!try_resize(zero, 32768)) return 0;
+    std::uint32_t owner[4]{RTSTATE_MAGIC};
+    std::memcpy(owner + 1, g_extras.game_id.data(), 6);
+    struct stat info;
+    existing = stat(path.c_str(), &info) == 0;
+    if (existing) {
+        if (!S_ISREG(info.st_mode) || info.st_size != RTSTATE_FILE_BYTES) return 0;
+        FILE* prior = std::fopen(path.c_str(), "rb");
+        if (!prior) return 0;
+        std::uint32_t header[4]{};
+        const bool read = std::fread(header, sizeof(header), 1, prior) == 1;
+        // Blank until a save is complete: a new file, or one whose last save
+        // was cut short. Then its owner sector tells whose it is.
+        existing = read && header[0] != 0;
+        bool ours = existing && header[0] == RTSTATE_MAGIC && std::memcmp(header + 2, g_extras.game_id.data(), 6) == 0;
+        if (read && !existing) {
+            std::uint32_t found[4]{};
+            ours = std::fseek(prior, RTSTATE_OWNER_SECTOR * 512, SEEK_SET) == 0 &&
+                   std::fread(found, sizeof(found), 1, prior) == 1 && std::memcmp(found, owner, sizeof(owner)) == 0;
+        }
+        if (!ours) {
+            std::fclose(prior);
+            return 0;
+        }
+        std::uint32_t note[2]{};
+        if (std::fseek(prior, 4 * 512, SEEK_SET) == 0 &&
+            std::fread(note, sizeof(note), 1, prior) == 1 && note[0] == RTSTATE_MAGIC)
+            oversized = note[1];
+        if (std::fseek(prior, RTSTATE_LOG_SECTOR * 512, SEEK_SET) ||
+            std::fread(&history, sizeof(history), 1, prior) != 1 || history.magic != RTSTATE_MAGIC)
+            history = {};
+        std::fclose(prior);
+    } else {
+        if (errno != ENOENT) return 0;
+        if (FILE* other = std::fopen(path.c_str(), "rb")) {
+            std::fclose(other);
+            return 0;
+        }
+        // Under another name until it is complete: a full card or a power
+        // cut must not leave a short file that later launches refuse.
+        const auto unfinished = path + ".new";
+        std::remove(unfinished.c_str());
+        FILE* file = std::fopen(unfinished.c_str(), "wb");
+        if (!file) return 0;
+        std::uint32_t left = RTSTATE_FILE_BYTES;
+        while (left && std::fwrite(zero.data(), 1, zero.size(), file) == zero.size()) left -= zero.size();
+        const bool marked = std::fseek(file, RTSTATE_OWNER_SECTOR * 512, SEEK_SET) == 0 &&
+                            std::fwrite(owner, sizeof(owner), 1, file) == 1;
+        if (std::fclose(file) != 0 || left || !marked || std::rename(unfinished.c_str(), path.c_str()) != 0) {
+            std::remove(unfinished.c_str());
+            return 0;
+        }
+    }
+    forget_sd_layout();
+    Fat32File layout;
+    std::string why;
+    if (!resolve_sd_file(path, layout, why)) return 0;
+    if (layout.fragments.size() > RTSTATE_RUNS) {
+        state_card.problem = "it is in " + std::to_string(layout.fragments.size()) + " pieces on the SD card and at most " +
+                             std::to_string(RTSTATE_RUNS) + " work; free some space and delete it, and RiftWii makes it again";
+        return 0;
+    }
+    auto& runs = state_card.runs;
+    runs.clear();
+    if (!try_reserve(runs, layout.fragments.size())) return 0;
+    std::uint64_t sectors = 0;
+    for (const auto& run : layout.fragments) {
+        if (!run.sector || !run.sector_count || run.sector + run.sector_count > UINT32_MAX) return 0;
+        runs.push_back({static_cast<std::uint32_t>(run.sector), static_cast<std::uint32_t>(run.sector_count)});
+        sectors += run.sector_count;
+    }
+    return sectors < RTSTATE_FILE_BYTES / 512u ? 0 : runs.front().sector;
+}
+
+void hash_pad_layout(WiiStateFingerprint& hash) {
+    const GcLayout& layout = g_extras.gc_layout;
+    hash.field(layout.present);
+    hash.field(layout.buttons);
+    hash.field(layout.stick);
+    hash.field(layout.shake_burst);
+    hash.field(layout.shake_hz);
+    hash.field(layout.shake_tenths);
+    hash.field(g_extras.gc_layout_swap);
+    for (const GcLaunchContext& context : g_extras.gc_layout_contexts) {
+        hash.field(context.when);
+        hash.field(context.pointer);
+        hash.field(context.bytes);
+        hash.field(context.address);
+        hash.field(context.offset);
+        hash.field(context.value);
+        hash.field(context.table.buttons);
+        hash.field(context.table.sticks_swapped);
+    }
+    for (const GcGesture& gesture : g_extras.gc_layout_gestures) {
+        hash.field(gesture.device);
+        hash.field(gesture.loop);
+        hash.field(gesture.rate);
+        hash.list(gesture.samples);
+    }
+}
+
+// The table alone misses replacements made in place. Read through the
+// same selected handle that the resident will use, before handing it over.
+bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const RvzResidentOptions& rvz,
+                  const sdio::Card& card) {
+    auto& hash = state_card.fingerprint;
+    hash.field(state_card.image.sum);
+    // A state holds the game's jumps into RiftWii's in-game code, and
+    // another build may keep that code elsewhere.
+    hash.list(std::string(RIFTWII_BUILD_STAMP));
+    hash.field(g_extras.language);
+    hash.field(g_extras.aspect);
+    hash.field(g_extras.video.width);
+    hash.field(g_extras.video.deflicker);
+    hash.field(g_extras.video.remove_borders);
+    hash.field(g_extras.video.remove_top_bottom);
+    hash.field(g_extras.video.mode);
+    hash.field(g_extras.region_video);
+    hash.field(g_extras.region_strings);
+    hash.field(g_extras.gc_standin);
+    hash.field(g_extras.gc_standin_nunchuk);
+    hash.field(g_extras.gc_standin_sideways);
+    hash.field(g_extras.gc_standin_pointing);
+    hash.field(g_extras.gc_standin_gamecube);
+    hash.field(g_extras.gc_usb_classic);
+    hash.field(g_extras.pad_calibrated);
+    hash.field(g_extras.pad_calibration);
+    hash_pad_layout(hash);
+    hash.field(options.state_files);
+    hash.field(g_extras.rumble_off);
+    hash.field(g_extras.gc_rumble_off);
+    hash.field(g_extras.speaker_off);
+    hash.field(g_extras.screenshots);
+    hash.field(g_extras.crash_logs);
+    hash.field(g_extras.gc_adapter);
+    hash.field(g_extras.return_to);
+    hash.field(g_extras.return_to_menu);
+    hash.field(options.install_resident);
+    hash.field(options.savegame_clone);
+    hash.field(options.file_device);
+    hash.list(options.savegame_dir);
+    hash.list(options.d2x_save_place);
+    hash.list(options.main_dol);
+    hash.list(g_extras.cheat_gct);
+    hash.field(g_extras.wiird_debugger);
+    hash.field(g_extras.code_hooktype);
+    for (const auto& patch : options.memory_patches) {
+        hash.field(patch.offset);
+        hash.field(patch.has_offset);
+        hash.field(patch.ocarina);
+        hash.field(patch.search);
+        hash.field(patch.align);
+        // modplan reads valuefile into value while the volume is mounted.
+        if (!patch.valuefile.empty() && patch.value.empty()) return false;
+        hash.list(patch.value);
+        hash.list(patch.original);
+    }
+    for (const auto& item : pieces.mem) {
+        hash.field(item.virtual_offset);
+        hash.field(item.in_place);
+        hash.list(item.bytes);
+    }
+    hash.list(pieces.entries);
+    hash.list(rvz.extents);
+    hash.list(rvz.table_extents);
+    if (rvz.on_net) return false;
+    const bool usb_image = rvz.usb_fd >= 0;
+    hash.field(usb_image);
+    if ((usb_image || pieces.needs_usb()) && (ums::Fd() < 0 || ums::SectorBytes() != 512)) return false;
+    // Bound extra card traffic even for thousands of small replacements.
+    // The group table was already hashed before releasing its bytes.
+    alignas(32) std::uint8_t buffer[512];
+    const auto sample = [&](std::uint64_t sector, bool usb) {
+        std::string why;
+        if (sector > UINT32_MAX) return false;
+        DCInvalidateRange(buffer, sizeof(buffer));
+        if (usb) {
+            // Copied here by the processor, so it may be in the cache only.
+            if (!ums::Read(sector, 1, buffer)) return false;
+        } else {
+            if (!sdio::read_sectors(card, sector, 1, buffer, why)) return false;
+            DCInvalidateRange(buffer, sizeof(buffer));
+        }
+        hash.bytes(buffer, sizeof(buffer));
+        return true;
+    };
+    unsigned samples = 0;
+    for (const auto& entry : pieces.entries) {
+        const bool usb = entry.kind == RT_KIND_USB;
+        if ((!usb && entry.kind != RT_KIND_SD) || !entry.length) continue;
+        const auto count = (std::uint64_t(entry.length) + entry.skip + 511) / 512;
+        if (count < 128 && samples >= 16) continue;
+        if (!sample(entry.source, usb) || (count > 1 && !sample(entry.source + count - 1, usb))) return false;
+        ++samples;
+    }
+    if (!rvz.extents.empty()) {
+        const auto& last = rvz.extents.back();
+        if (!last.count || !sample(rvz.extents.front().device_sector, usb_image) ||
+            !sample(std::uint64_t(last.device_sector) + last.count - 1, usb_image)) return false;
+    }
+    return true;
+}
+
+// What the launch really put into the game. A setting left at Automatic can
+// turn out differently at the next start, as with a Wii U Pro Controller
+// that was connected in the menu: an older state's jumps would then lead to
+// code that isn't there.
+void hash_installed_code(const GameExtras& extras) {
+    auto& hash = state_card.fingerprint;
+    for (unsigned i = 0; i < extras.ledger.hook_count; ++i) {
+        const LedgerHook& hook = extras.ledger.hooks[i];
+        hash.field(hook.function);
+        hash.field(hook.installed);
+    }
+    hash.field(extras.pad.active);
+    hash.field(extras.shot.active);
+    hash.field(extras.fault.active);
+    // The Wii Remote log's own branches are not in the ledger.
+    hash.field(extras.wlog.active);
+    hash.field(extras.wlog.active && extras.wlog.record);
+    hash.field(extras.wlog.active ? extras.wlog.code_base : 0u);
+    hash.field(extras.arena1_hi(0));
+}
+
+// The game gets the memory back that was kept for a save state code which
+// then could not go in. It lies above every other extra's.
+void release_state_memory(GameExtras& extras) {
+    if (!extras.state_base) return;
+    // A pack's patch may have moved the limit for its own use since.
+    if (read32(0x80003124) == extras.state_end) write32(0x80003124, extras.state_base);
+    extras.state_base = 0;
+}
+
+bool install_state_probe(GameExtras& extras, sdio::Card& card, bool may_mount, const ResidentInstall& resident) {
+    const auto base = extras.state_base;
+    // The reader replaces MEM2 starting at state_end. Keep the whole
+    // resident below even the probe, including code staged with its data.
+    if (resident.data_bytes && (resident.data_base < 0x90000000u || resident.data_base > base ||
+                                resident.data_bytes > base - resident.data_base)) {
+        extras.state_refusal = "The resident file server overlaps the save state area.";
+        return false;
+    }
+    // The planner looked before the packs' memory patches.
+    if (read32(0x80003124) < extras.state_end || read32(0x80003128) < extras.state_end) {
+        extras.state_refusal = "a pack gave the save state code's memory to the game";
+        logf("Wii states: %s.\n", extras.state_refusal.c_str());
+        return false;
+    }
+    auto& ledger = extras.ledger;
+    std::uint32_t branches[5];
+    std::string why;
+    if (ledger.hook_count + 5 > CodeLedger::kMaxHooks) {
+        extras.state_refusal = "The game already uses too many hooks.";
+        return false;
+    }
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto at = extras.state_sites[i];
+        const auto first = extras.state_first[i];
+        if (read32(at) != first) {
+            why = "The game instruction changed during launch.";
+        } else if (i && !displaceable(first, 12, why)) {
+            if (why.empty()) why = "The game instruction cannot be moved safely.";
+        } else if (!encode_branch(at, kPadVeneers + i * 16, branches[i])) {
+            why = "The game instruction is too far from the hook.";
+        } else {
+            continue;
+        }
+        char message[192];
+        std::snprintf(message, sizeof(message), "Hook %u at %08x failed. %s", i, at, why.c_str());
+        extras.state_refusal = message;
+        logf("Wii states: cannot hook %08x. %s\n", at, extras.state_refusal.c_str());
+        return false;
+    }
+    std::memset(reinterpret_cast<void*>(base), 0, kProbeBytes);
+    std::memcpy(reinterpret_cast<void*>(base + kProbeBytes), riftwii_state_bin, riftwii_state_bin_size);
+    store32(base, 0x52575034);
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto at = extras.state_sites[i];
+        if (i == 4) {
+            const auto write = encode_absolute_jump(12, base + kProbeBytes + 28);
+            store_words(kPadVeneers + i * 16, write.data(), 4);
+            continue;
+        }
+        const auto first = extras.state_first[i];
+        const auto entry = base + 32 * (i + 1);
+        const auto jump = encode_absolute_jump(12, entry);
+        store_words(kPadVeneers + i * 16, jump.data(), 4);
+        const auto offset = (base + 4 * (i + 1) - entry) & 0xFFFFu;
+        // lwz r11,counter(r12), addi r11,r11,1, stw r11,counter(r12).
+        const std::uint32_t count[] = {0x816C0000u | offset, 0x396B0001u, 0x916C0000u | offset};
+        store_words(entry, count, 3);
+        {
+            // Enter the observer after counting. Its return continues at
+            // the displaced instruction, with the original link intact.
+            std::uint32_t observe = 0;
+            encode_branch(entry + 8, base + kProbeBytes + 12 + 4 * i, observe);
+            store32(entry + 8, observe);
+        }
+        // The idle site calls the interrupt enable routine. Preserve the
+        // link to its caller and tail-call the original destination.
+        auto target = at + 4;
+        if (!i) {
+            branches[i] |= 1;
+            const auto displacement = static_cast<std::int32_t>(first << 6) >> 6;
+            target = at + (displacement & ~3);
+        }
+        store32(entry + 12, i ? first : 0x60000000u);
+        const auto resume = encode_absolute_jump(12, target);
+        store_words(entry + 16, resume.data(), 4);
+    }
+    sync_hook_code(base, kProbeBytes + align_up(riftwii_state_bin_size));
+    sync_hook_code(kPadVeneers, 80);
+    for (unsigned i = 0; i < 5; ++i) {
+        const auto at = extras.state_sites[i];
+        // Share the always-retained screenshot group. These probes are
+        // never installed over cheats or a code build.
+        ledger.add_hook(CodeOwner::Screenshots, at, extras.state_first[i], branches[i]);
+        store32(at, branches[i]);
+        sync_hook_code(at & ~31u, 32);
+    }
+    logf("Wii states: counters at %08x, code at %08x, arena starts at %08x, jumps at %08x.\n",
+         base, base + kProbeBytes, extras.state_end, kPadVeneers);
+    store32(base + 436, 0xFFFFFFFFu);
+    store32(base + 444, extras.state_end - 4096u);
+    auto* slots = reinterpret_cast<void*>(extras.state_end - 4096u - 131072u);
+    // The three private requests and their reply queue share this area.
+    std::memset(slots, 0, 8192);
+    store32(extras.state_end - 4096u - 131072u + 7168u, extras.state_sample_bytes);
+    store32(extras.state_end - 4096u - 131072u + RTSTATE_CIPHER_OFFSET, extras.state_tables);
+    DCFlushRange(slots, 8192);
+    const auto workspace = extras.state_end - 4096u;
+    static_assert(sizeof(rtstate_tracker) <= RTSTATE_FILES_OFFSET - 131072u);
+    static_assert(sizeof(rtstate_files) <= 5 * 512);
+    auto* tracker = reinterpret_cast<void*>(workspace - RTSTATE_FILES_OFFSET);
+    std::memset(tracker, 0, sizeof(rtstate_tracker));
+    DCFlushRange(tracker, sizeof(rtstate_tracker));
+    prepare_state_exit(workspace);
+    auto& history = *reinterpret_cast<rtstate_history*>(workspace - RTSTATE_LOG_OFFSET);
+    history = {};
+    store32(workspace - 98304u, 0);
+    store32(workspace - 98304u + 10240u, 0);
+    auto& share = *reinterpret_cast<rtstate_share*>(workspace - RTSTATE_SHARE_OFFSET);
+    share = {};
+    hash_installed_code(extras);
+    share.launch = state_card.fingerprint.sum;
+    share.fingerprint_ms = ticks_to_millisecs(state_card.ticks);
+    if (!may_mount) {
+        const auto* context = reinterpret_cast<const rt_context*>(resident.context_now);
+        share.context = resident.context_now;
+        if (resident.code_base >= 0x90000000u) {
+            share.context = resident.context_now - resident.stage_base + resident.data_base;
+            share.first = resident.veneer_base;
+            share.end = share.first + resident.veneer_bytes;
+        } else {
+            share.first = resident.code_base;
+            share.end = share.first + resident.code_bytes;
+        }
+        history = state_card.history;
+        store32(workspace - 98304u + 10240u, state_card.existing);
+        store32(base + 472, state_card.sector);
+        store32(base + 436, context->sdio_fd);
+        store32(base + 440, context->sdio_sdhc);
+    }
+    // A disc launch may already have closed the log for an IOS reload.
+    // As for the video report, never mount over the runtime's raw handle.
+    // A USB image keeps its IOS and the existing log mount. Finish the
+    // log before opening the physical slot for the state writer.
+    if (may_mount && g_card_live_for_log) release_card_and_log();
+    if (may_mount && sd_interface()->startup() && fatMountSimple("sd", sd_interface())) {
+        bool existing = false;
+        std::uint32_t oversized = 0;
+        const auto sector = state_file_sector(existing, oversized, history);
+        store32(workspace - 98304u + 10240u, existing);
+        store32(base + 472, sector);
+        if (FILE* f = std::fopen("sd:/riftwii/boot.log", "a")) {
+            report_state_actions(f, history);
+            if (oversized > RTSTATE_REPLY_BYTES)
+                std::fprintf(f, "Wii states: loading stopped last time because a reply needed %u bytes. The limit is %u.\n",
+                             oversized, RTSTATE_REPLY_BYTES);
+            if (sector) {
+                std::fprintf(f, "Wii states: the file is %s. Hold - and + with Up to load or Down to save.\n",
+                             existing ? "ready to use again" : "ready");
+            } else {
+                std::fprintf(f, "Wii states: could not create or verify wii/states/%s.state%s%s. Existing files were left alone.\n",
+                             g_extras.game_id.c_str(), state_card.problem.empty() ? "" : ": ",
+                             state_card.problem.c_str());
+            }
+            std::fprintf(f, "The Wii state file starts at sector %u, in %u piece(s) (zero means unavailable).\n", sector,
+                         static_cast<unsigned>(state_card.runs.size()));
+            std::fprintf(f, "Wii states: counters at %08x, code at %08x, arena starts at %08x, jumps at %08x.\n",
+                         base, base + kProbeBytes, extras.state_end, kPadVeneers);
+            std::fclose(f);
+        }
+        fatUnmount("sd:");
+        sd_interface()->shutdown();
+        // Hand off the selected slot as the reset request does.
+        if (sector && sdio::open_card(card, why)) {
+            store32(base + 436, card.fd);
+            // Even without a resident, an SD game uses d2x's sector vectors.
+            store32(base + 440, card.d2x ? RT_SD_D2X : card.sdhc ? 1u : 0u);
+        } else {
+            sdio::close_card(card);
+            card = sdio::Card{};
+        }
+    }
+    static_assert(sizeof(share) <= RTSTATE_SHARE_OFFSET - RTSTATE_RUNS_OFFSET);
+    static_assert(RTSTATE_RUNS * sizeof(rtstate_run) <= RTSTATE_RUNS_OFFSET - RTSTATE_FILES_OFFSET);
+    share.runs = state_card.runs.size();
+    std::copy(state_card.runs.begin(), state_card.runs.end(),
+              reinterpret_cast<rtstate_run*>(workspace - RTSTATE_RUNS_OFFSET));
+    DCFlushRange(&share, RTSTATE_SHARE_OFFSET - RTSTATE_FILES_OFFSET);
+    DCFlushRange(&history, sizeof(history));
+    DCFlushRange(reinterpret_cast<void*>(base + 416), 64);
     return true;
 }
 
@@ -2455,6 +3051,7 @@ void install_game_extras(GameExtras& extras) {
                 logf("Wii netplay: off: %s\n", why.c_str());
                 extras.wiinet.active = false;
             }
+            release_state_memory(extras);
             extras.shot.active = false;
             extras.fault.active = false;
             extras.wlog.active = false;
@@ -3862,7 +4459,7 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     RestartOptions restart_plan;
     // (Without the runtime the adapter's hook takes the Reset, planned above.)
     if (options.install_resident) plan_restart(dol, gx_protected, runtime_code_in_mem2, card_required || file_device, restart_plan);
-    if (card_required || file_device) {
+    if (card_required || file_device || (state_requested && options.install_resident)) {
         if (!options.install_resident) {
             error = "SD-backed replacements, savegame redirection and RVZ games need the resident runtime";
             return false;
@@ -3920,6 +4517,27 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const std::uint32_t mem1_floor =
         std::max(reinterpret_cast<std::uint32_t>(SYS_GetArena1Hi()),
                  static_cast<std::uint32_t>(kApploaderLoadAddress + ((app_bytes + 31) & ~31ull)));
+    // The resident replaces the SDK entries that identify the submit routine.
+    // Remember their original instructions so the installer still detects a conflict.
+    StateHooks state_hooks;
+    if (state_requested) {
+        state_hooks = find_state_hooks(loaded_ranges(dol, DolRanges::Text), extras.state_refusal);
+        if (state_hooks.submit) {
+            extras.state_first[0] = read32(state_hooks.idle);
+            extras.state_first[1] = read32(state_hooks.buttons);
+            extras.state_first[2] = read32(state_hooks.reply);
+            extras.state_first[3] = read32(state_hooks.submit);
+        }
+    }
+    const auto state_start = state_requested ? gettime() : 0;
+    // The disc's title data holds the hash of its content. A disc in the
+    // drive has no file with a size and a date.
+    if (state_requested) state_card.fingerprint.list(probe.tmd_bytes);
+    if (state_requested && !state_launch(options, pieces, rvz, card)) {
+        logf("Wii states: the game files could not be checked.\n");
+        state_requested = false;
+    }
+    if (state_requested) state_card.ticks += gettime() - state_start;
     if (options.install_resident) {
         ResidentOptions ro;
         // Test switch: settings.txt "debug_gecko = on" has the runtime report
@@ -4024,24 +4642,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // blob's 9 KB at the MEM1 arena's top is better left to the game
         // (Mario Kart Wii with a pack whose loader puts code just below the
         // runtime stopped with 2610-346). Brawl and City Folk have it.
-        const auto has_sd_driver = [&]() {
-            static const char kSlot[] = "/dev/sdio/slot0";
-            for (std::size_t i = 0; i < kDolSections; ++i) {
-                const DolSection& s = dol.sections[i];
-                if (!s.used() || s.size < sizeof kSlot) continue;
-                const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
-                if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
-            }
-            return false;
-        };
-        game_uses_sd = has_sd_driver();
+        game_uses_sd = game_has_sd_driver(dol);
         if (gx_protected) {
             why = "the game checks its own code (MetaFortress)";
         } else if (whole_mem1_why != nullptr) {
             why = whole_mem1_why;
         } else if (debug_off("sdshare")) {
             why = "debug_off";
-        } else if (!has_sd_driver()) {
+        } else if (!game_has_sd_driver(dol)) {
             why = "the game has no SD card driver";
         } else if (!card_span()) {
             // why says what the card's first sector lacked.
@@ -4192,6 +4800,49 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     } else {
         plan_game_extras(dol, extras_context, extras);
     }
+    if (state_requested && !options.ctgpr) {
+        WiiStateOptions choice;
+        choice.enabled = true;
+        choice.riftplay = wiinet.active;
+        choice.code_build = code_build || extras_context.code_mods_on;
+        choice.cheats = !g_extras.cheat_gct.empty();
+        choice.virtual_sd = g_vsd.enabled;
+        // A game that reads the card itself: its commands would meet the
+        // state's. With no resident runtime nobody even passes them on, and
+        // the game can't open a card that is held open.
+        choice.game_card = vsd.active || (!options.install_resident && game_has_sd_driver(dol));
+        choice.card_busy = pad_reset || sd_held_by_d2x_fat() ||
+                           (options.install_resident ? !state_card.sector || card.fd < 0 || resident.new_arena2_hi != 0
+                                                     : card.fd >= 0);
+        if (options.install_resident) {
+            const auto started = gettime();
+            auto& hash = state_card.fingerprint;
+            hash.field(resident.code_base);
+            hash.field(resident.code_bytes);
+            hash.field(resident.data_base);
+            hash.field(resident.data_bytes);
+            hash.field(resident.fs_state);
+            const auto* ctx = reinterpret_cast<const rt_context*>(resident.context_now);
+            hash.field(ctx->sdio_sdhc);
+            hash.field(ctx->flags);
+            hash.field(ctx->virtual_start_words);
+            if (resident.payload_bytes) {
+                const auto table = resident.stage_base + (ctx->table - resident.data_base);
+                hash.bytes(reinterpret_cast<const void*>(table), resident.payload_bytes);
+            }
+            hash.field(resident.hook_site_count);
+            hash.bytes(resident.hook_sites.data(), resident.hook_site_count * sizeof(std::uint32_t));
+            state_card.ticks += gettime() - started;
+        }
+        logf("Wii states: Checking the launch files took %u ms.\n",
+             static_cast<unsigned>(ticks_to_millisecs(state_card.ticks)));
+        if (const char* reason = wii_state_refusal(g_extras.game_id, choice)) {
+            extras.state_refusal = reason;
+            logf("Wii states: %s\n", reason);
+        } else {
+            plan_state_probe(dol, extras_context, extras, state_hooks);
+        }
+    }
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
         return false;
@@ -4245,6 +4896,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     const bool return_disabled = debug_off("returnto");
     const bool return_allowed = allow_game_patch(GamePatchKind::ReturnTo, "Return to RiftWii");
     const u64 return_to = !return_allowed || plain_code_build || return_disabled || options.ctgpr ? 0 : return_title();
+    // Put into the game's code only after the save states' own hooks.
+    if (state_requested) state_card.fingerprint.field(return_to);
     if (plain_code_build) logf("Return to: off: a code build starts without RiftWii's extras\n");
     // CTGP-R leaves through its own way back (its channel buttons start
     // RiftWii again, ctgplaunch.hpp), so the game's code is not patched.
@@ -4276,7 +4929,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
     store32(0x80003198, static_cast<u32>(probe.partition.offset >> 2));
     ProgressStage("Starting the game", 100);
     const char disc_region = video_region_letter(probe);
-    configure_video_for_game(disc_region);
+    // With the game's own setting, the Wii's settings and the cable decide.
+    state_card.fingerprint.field(configure_video_for_game(disc_region));
+    state_card.fingerprint.field(load32(0x800000CC));
     // A Japanese game: the VI configuration bit the System Menu sets on
     // Japanese consoles (USB Loader GX's gamepatches()). Hollywood's
     // registers need AHBPROT, as the Homebrew Channel leaves it.
@@ -4536,6 +5191,22 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         extras.pad.mem2_code_done = true;
     }
     install_game_extras(extras);
+    const bool state_card_free = card.fd < 0 && !pad_reset && !options.install_resident;
+    const bool state_installed = extras.state_base && install_state_probe(extras, card, state_card_free, resident);
+    if (!state_installed) release_state_memory(extras);
+    if (state_requested && !state_installed && !g_card_live_for_log && state_card_free &&
+        !sd_held_by_d2x_fat() && !using_d2x_sd() && sd_interface()->startup() &&
+        fatMountSimple("sd", sd_interface())) {
+        if (FILE* file = std::fopen("sd:/riftwii/boot.log", "a")) {
+            const char* reason = extras.state_refusal.empty()
+                                     ? "This launch could not reserve the hooks and memory needed to save."
+                                     : extras.state_refusal.c_str();
+            std::fprintf(file, "Wii states: %s\n", reason);
+            std::fclose(file);
+        }
+        fatUnmount("sd:");
+        sd_interface()->shutdown();
+    }
     if (wiinet.active && !extras.wiinet.active) {
         error = "This game can't be played online.";
         return false;
@@ -5353,10 +6024,29 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
          static_cast<unsigned>(out.titles.size()), static_cast<unsigned>(out.tmd_bytes.size()), base.c_str());
     return true;
 }
+void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified,
+                      std::uint32_t content) {
+    auto& image = state_card.image;
+    image = {};
+    image.field(content);
+    image.list(path);
+    image.field(size);
+    image.field(modified);
+}
+
+void RecordStateGroups(const std::vector<std::uint8_t>& groups) {
+    if (!state_requested) return;
+    const auto start = gettime();
+    state_card.fingerprint.list(groups);
+    state_card.ticks += gettime() - start;
+}
+
 void SetLaunchExtras(LaunchExtras extras) {
     // Refresh the menu's list before any launch IOS reload. Asking libogc
     // to start USB again under a storage cIOS can break its disc reads.
     HidPadsPreload(true);
+    state_requested = extras.wii_save_states;
+    state_card = {};
     g_extras = std::move(extras);
 }
 
@@ -6320,6 +7010,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
     SavegameOptions savegame;
     ProgressStage(effective.savegame_dir.empty() ? "Getting the game ready" : "Preparing the save", 60);
     if (!effective.savegame_dir.empty() && !prepare_savegame(probe, effective, savegame, error)) return false;
+    savegame.clone_room = state_requested && effective.savegame_clone;
     if (effective.savegame_dir.empty() && effective.install_resident && dlc.enabled) {
         // A pack whose only redirect is its downloadable content has no save
         // folder, but the card log is still made: a tester's problem report
@@ -6406,6 +7097,40 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
         }
     }
 
+    // Some launches give up the card before the game code is available.
+    // Explain known conflicts while the tester can still get a log.
+    if (state_requested) {
+        WiiStateOptions choice;
+        choice.enabled = true;
+        choice.riftplay = wiinet.active;
+        choice.code_build = options.ctgpr || !g_extras.code_builds.empty();
+        choice.cheats = !g_extras.cheat_gct.empty();
+        choice.virtual_sd = g_vsd.enabled;
+        choice.card_busy = sd_held_by_d2x_fat();
+        if (const char* reason = wii_state_refusal(g_extras.game_id, choice)) {
+            logf("Wii states: %s\n", reason);
+            state_requested = false;
+        }
+    }
+    if (state_requested && effective.install_resident && (dlc.enabled || rvz.on_net)) {
+        logf("Wii states: open files from downloadable content or a network share cannot be checked.\n");
+        state_requested = false;
+    }
+    if (state_requested && effective.install_resident) {
+        std::uint32_t oversized = 0;
+        state_card.sector = state_file_sector(state_card.existing, oversized, state_card.history);
+        report_state_actions(nullptr, state_card.history);
+        if (oversized > RTSTATE_REPLY_BYTES)
+            logf("Wii states: the previous launch needed a larger reply buffer.\n");
+        if (!state_card.sector) {
+            logf("Wii states: the state file could not be prepared on the card%s%s.\n",
+                 state_card.problem.empty() ? "" : ": ", state_card.problem.c_str());
+            state_requested = false;
+        } else {
+            logf("Wii states: the shared file starts at sector %u, in %u piece(s).\n", state_card.sector,
+                 static_cast<unsigned>(state_card.runs.size()));
+        }
+    }
     // The menu's music ends here, while the log is still open to say so,
     // when the game's IOS is loaded next: no audio across a reload. With
     // the running IOS kept it plays on while the game is loaded, until

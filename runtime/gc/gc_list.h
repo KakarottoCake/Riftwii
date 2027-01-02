@@ -262,7 +262,7 @@ static int gc_list_in_data(struct gc_list_piece piece, uint32_t mark, const uint
 /* Where a chip stands that has taken the ring's bytes up to `read` and that
  * the CPU has written up to `write`. 1: `place` tells. The vertices of a
  * drawing may look as a picture before told, so older marks are tried too. */
-static int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, uint32_t write,
+static inline int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, uint32_t write,
                               const uint8_t* memory, uint32_t memory_bytes, struct gc_list_place* place) {
     const uint32_t ahead = write >= read ? write - read : write + ring_bytes - read;
     struct gc_list_piece all;
@@ -291,7 +291,14 @@ static int gc_list_find_place(const uint8_t* ring, uint32_t ring_bytes, uint32_t
 #define GC_LIST_TO_SCREEN 0x4000u  /* of BP register 0x52, a copy: not into a texture */
 #define GC_LIST_AND_EMPTY 0x0800u
 #define GC_LIST_BETWEEN_MAX 0x2000u  /* how far back that copy may be */
-static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, uint32_t read) {
+/* gc_list_at_rest's answer when the chip has also taken its last command
+ * to the end, and not only the first bytes of it. */
+#define GC_LIST_WHOLE 2
+
+/* `drawn`: the end of a picture (GXSetDrawDone) will do as well, if nothing
+ * was drawn after it. The finished picture is then still in the chip. */
+static inline int gc_list_at_rest(const uint8_t* ring, uint32_t ring_bytes, uint32_t read, int drawn) {
+    const uint32_t mark_bytes = drawn ? 5u : GC_LIST_MARK_BYTES;
     struct gc_list_piece piece;
     struct gc_list_shape shape;
     uint32_t at;
@@ -306,13 +313,16 @@ static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, ui
     for (i = 0; i < GC_LIST_SHAPE_WORDS; ++i) shape.word[i] = 0;
     for (at = piece.count; at-- != 0;) {
         const uint32_t left = piece.count - at;
-        uint32_t copy;
-        if (left < GC_LIST_MARK_BYTES || !gc_list_is_mark(&piece, at, left)) continue;
-        copy = gc_list_number(&piece, at + 6u, 4);
-        if ((copy >> 24) != 0x52u || gc_list_byte(&piece, at + 5u) != GC_LIST_BP) continue;
-        if ((copy & GC_LIST_TO_SCREEN) == 0 || (copy & GC_LIST_AND_EMPTY) == 0) return 0;
+        if (left < mark_bytes || !gc_list_is_mark(&piece, at, left)) continue;
+        if (drawn) {
+            if (gc_list_number(&piece, at + 1u, 4) != 0x45000002u) continue;
+        } else {
+            const uint32_t copy = gc_list_number(&piece, at + 6u, 4);
+            if ((copy >> 24) != 0x52u || gc_list_byte(&piece, at + 5u) != GC_LIST_BP) continue;
+            if ((copy & GC_LIST_TO_SCREEN) == 0 || (copy & GC_LIST_AND_EMPTY) == 0) return 0;
+        }
         if (gc_list_in_data(piece, at, 0, 0, &commands_left)) return 0;
-        at += GC_LIST_MARK_BYTES;
+        at += mark_bytes;
         while (at < piece.count) {
             const uint32_t command = gc_list_byte(&piece, at);
             const uint32_t bytes = gc_list_command(&piece, at, piece.count - at, &shape);
@@ -320,9 +330,13 @@ static int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, ui
             if (command == GC_LIST_BP && gc_list_byte(&piece, at + 1u) == 0x52u) return 0;
             at += bytes;
         }
-        return 1;
+        return at == piece.count ? GC_LIST_WHOLE : 1;
     }
     return 0;
+}
+
+static inline int gc_list_between_pictures(const uint8_t* ring, uint32_t ring_bytes, uint32_t read) {
+    return gc_list_at_rest(ring, ring_bytes, read, 0);
 }
 
 #endif

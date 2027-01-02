@@ -36,6 +36,7 @@ namespace riftwii::wii {
 struct SavegameOptions {
     bool enabled = false;
     bool clone = false;      // the runtime copies the NAND save into the folder before the game's first request
+    bool clone_room = false; // set its room aside even with no copy to make: a save state needs the same layout at every start
     std::string prefix;      // "/title/<type>/<game id in hex>/data" from the TMD's title id, no trailing slash
     rtfat_volume volume{};   // the card's geometry and the folder's first cluster (wii/storage/sdfile.hpp)
     // Riivolution's "file" device (runtime/rtfs.h), served from the card's
@@ -185,6 +186,7 @@ struct ResidentInstall {
     std::array<std::uint32_t, RT_IPC_ENTRIES> hook_sites{};
     unsigned hook_site_count = 0;
     std::uint32_t fs_state = 0;       // the savegame state block, 0 when not redirected
+    std::uint32_t payload_bytes = 0;  // redirect table and its inline replacements
     std::uint32_t context_now = 0;    // the blob's rt_context where it is built now (staged or in place)
     bool restart_hooked = false;      // OSRestart goes to the runtime, which starts the game again through RiftWii
 };

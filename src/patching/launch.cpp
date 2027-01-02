@@ -648,6 +648,7 @@ std::string LaunchModel::save(const std::string& existing) const {
     if (game.gc_width != "global") text += "*riftwii*\tgcwidth\t" + clean(game.gc_width) + "\n";
     if (game.gc_speed == "60") text += "*riftwii*\tgcspeed\t60\n";
     if (game.gc_volume == "3" || game.gc_volume == "6") text += "*riftwii*\tgcvolume\t" + game.gc_volume + "\n";
+    if (game.wii_save_states) text += "*riftwii*\twiisavestates\ton\n";
     if (game.gc_save_states == "on") text += "*riftwii*\tgcsavestates\ton\n";
     if (game.gc_lan == "lan" || game.gc_lan == "host" || game.gc_lan == "join")
         text += "*riftwii*\tgclan\t" + game.gc_lan + "\n";
@@ -785,6 +786,8 @@ void LaunchModel::restore(const std::string& text) {
                 game.gc_speed = value == "60" ? "60" : "50";
             } else if (key == "gcvolume") {
                 game.gc_volume = value == "3" || value == "6" ? value : "off";
+            } else if (key == "wiisavestates") {
+                game.wii_save_states = value == "on";
             } else if (key == "gcsavestates") {
                 game.gc_save_states = value == "on" ? "on" : "off";
             } else if (key == "gclan") {

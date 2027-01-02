@@ -54,6 +54,7 @@
 #include "riftwii/bnr.hpp"
 #include "riftwii/d2xversion.hpp"
 #include "riftwii/wiicrypt.hpp"
+#include "riftwii/wiistate.hpp"
 #include "otpkey.hpp"
 #include "memlimits.hpp"
 #include "menumusic.hpp"
@@ -1067,6 +1068,7 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
         error = "cannot find " + path + (error.empty() ? "" : ": " + error);
         return false;
     }
+    RecordStateImage(path, file.entry.size, file.entry.modified, 0);  // its sectors are sampled at the launch
     g_rvz_volume_file = file;
     g_rvz_on_usb = usb;
     g_rvz_file = std::make_shared<VolumeFileSource>(*volume, file);
@@ -1286,6 +1288,12 @@ bool open_disc(const UsbImage& image, ImageGame& game, std::string& error) {
         return false;
     }
     if (!build_usb_fragments(image, game.fragments, error)) return false;
+    game.image_bytes = 0;
+    game.image_dates = 0;
+    for (const UsbImagePiece& piece : image.pieces) {
+        game.image_bytes += piece.file.entry.size;
+        game.image_dates = game.image_dates * 31 + piece.file.entry.modified;
+    }
     // The IOS the game asks for, for USB Loader GX's cIOS choice.
     {
         std::vector<PartitionEntry> table;
@@ -2818,6 +2826,7 @@ bool rvz_resident_options(RvzResidentOptions& out, std::string& error) {
     mkdir(kRvzStubDir, 0777);
     const std::string path = std::string(kRvzStubDir) + "/" + id + ".groups";
     if (!write_if_changed(path, out.table.entries, error)) return false;
+    RecordStateGroups(out.table.entries);
     out.table.entries = std::vector<std::uint8_t>();
     // A fresh view of the card finds the file libfat just wrote; the
     // RVZ's own file, open on the current one, has not moved.
@@ -3211,7 +3220,8 @@ bool cios_reaches_front_ports(const ImageGame& game, int cios_slot) {
     return false;
 }
 
-std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter) {
+std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_sd, bool riftwii_adapter,
+                                  bool log) {
     if (chosen != 0) return {chosen};
     // d2x reads the SD card for this launch: a game on it, a launch that
     // keeps it open, or an RVZ on either drive, whose stub d2x boots from
@@ -3227,8 +3237,10 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
     // splash screen whenever the adapter put a base-58 slot first, adapter
     // plugged in or not, and started on the game's usual choice (#716).
     if (!running_in_dolphin() && is_wii_u() && !riftwii_adapter) {
-        logf("cIOS: the GameCube adapter setting leaves the cIOS choice alone: RiftWii's adapter code stays out of "
-             "this game\n");
+        if (log) {
+            logf("cIOS: the GameCube adapter setting leaves the cIOS choice alone: RiftWii's adapter code stays out of "
+                 "this game\n");
+        }
     } else if (!running_in_dolphin() && is_wii_u()) {
         const std::string& mode = Settings().gc_adapter;
         GcAdapterView seen;
@@ -3236,11 +3248,15 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         std::string why;
         const int slot = adapter ? wii_u_adapter_slot(&why) : 0;
         if (slot) {
-            logf("cIOS: the GameCube adapter on a Wii U: IOS%d first (%s), which reaches every USB port\n", slot,
-                 why.c_str());
+            if (log) {
+                logf("cIOS: the GameCube adapter on a Wii U: IOS%d first (%s), which reaches every USB port\n", slot,
+                     why.c_str());
+            }
             order.push_back(slot);
         } else if (adapter) {
-            logf("cIOS: the GameCube adapter on a Wii U: no d2x on base 58 found\n");
+            if (log) {
+                logf("cIOS: the GameCube adapter on a Wii U: no d2x on base 58 found\n");
+            }
         }
     }
     if (!running_in_dolphin() && game.required_ios != 0) {
@@ -3248,12 +3264,16 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         const int pick = gx_pick_cios(game.id, static_cast<int>(game.required_ios), d2x_slots(),
                                       reads_sd, why);
         if (pick && std::find(order.begin(), order.end(), pick) == order.end()) {
-            logf("cIOS: %s asks for IOS%u; IOS%d %s (USB Loader GX's choice%s%s)\n", game.id.c_str(),
-                 static_cast<unsigned>(game.required_ios), pick, order.empty() ? "first" : "next", why.empty() ? "" : ": ",
-                 why.c_str());
+            if (log) {
+                logf("cIOS: %s asks for IOS%u; IOS%d %s (USB Loader GX's choice%s%s)\n", game.id.c_str(),
+                     static_cast<unsigned>(game.required_ios), pick, order.empty() ? "first" : "next", why.empty() ? "" : ": ",
+                     why.c_str());
+            }
             order.push_back(pick);
         } else if (!why.empty()) {
-            logf("cIOS: %s\n", why.c_str());
+            if (log) {
+                logf("cIOS: %s\n", why.c_str());
+            }
         }
     }
     for (int slot : {249, 250, 251}) {
@@ -3266,8 +3286,10 @@ std::vector<int> image_cios_order(const ImageGame& game, int chosen, bool uses_s
         order = keyboard_slots_first(order, d2x_slots(), reads_sd);
         std::string list;
         for (int slot : order) list += (list.empty() ? "" : ", ") + std::to_string(slot);
-        logf("cIOS: %s reads a USB keyboard, which d2x bases 57-59 have no driver for: preferred slots %s\n",
-             game.id.c_str(), list.c_str());
+        if (log) {
+            logf("cIOS: %s reads a USB keyboard, which d2x bases 57-59 have no driver for: preferred slots %s\n",
+                 game.id.c_str(), list.c_str());
+        }
     }
     // Adapter, per-game, conventional and keyboard choices keep their
     // precedence. Only the remaining known d2x slots extend that order.
@@ -4044,6 +4066,14 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     if (!di::configure_frag(device,storage,static_cast<std::uint32_t>(bytes.size()),error)) { error = "d2x F9 fragment setup failed: " + error; return post_reload_failure(log_path, error); }
     logf("%s: d2x accepted the disc map after %u ms.\n", device_name(game.device),
          static_cast<unsigned>(ticks_to_millisecs(gettime() - fragment_setup_started)));
+    if (!rvz) {
+        // The TMD holds the hash of everything in the partition. A slot of
+        // a WBFS drive has no size or date of its own.
+        WiiStateFingerprint content;
+        content.list(game.tmd);
+        if (game.wbfs_slot >= 0) content.list(game.fragments.entries);
+        RecordStateImage(game.path, game.image_bytes, game.image_dates, content.sum);
+    }
     // Existing physical probes reset the drive. Disable reset after F9 so
     // the following virtual probe cannot clear d2x's emulation state.
     logf("%s: d2x F6 reset-disable\n", device_name(game.device));
