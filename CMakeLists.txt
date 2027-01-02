@@ -86,7 +86,7 @@ target_sources(riftwii PRIVATE src/patching/wiinetsearch.cpp src/patching/motion
 target_sources(riftwii PRIVATE src/net/netplaypacks.cpp)
 target_sources(riftwii PRIVATE src/net/netplaysave.cpp)
 
-target_sources(riftwii PRIVATE src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
+target_sources(riftwii PRIVATE src/net/ftp.cpp src/net/netshare.cpp src/net/netshare_client.cpp src/net/gclan.cpp src/net/meet.cpp src/net/roomlist.cpp src/net/smbsign.cpp)
 target_sources(riftwii PRIVATE src/net/gcrouter.cpp)
 target_include_directories(riftwii PRIVATE vendor-usmb2 vendor-unfs4)
 target_link_libraries(riftwii PRIVATE netshare_vendor)
@@ -643,6 +643,7 @@ if(BUILD_TESTING)
     # One suite a line, so that two branches that each add one rarely clash:
     # put a new one next to related ones rather than at the end.
     foreach(suite
+        ftp
         gclan
         meet
         roomlist

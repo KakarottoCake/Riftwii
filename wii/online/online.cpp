@@ -65,10 +65,11 @@ constexpr const char* kThemesDone = "sd:/riftwii/themes_updated.txt";
 // The rest of the zip's sd:/apps (the channel installer), the same way.
 constexpr const char* kAppsDone = "sd:/riftwii/apps_updated.txt";
 
-// Hosts that could not be connected to this session: asked again, they
-// fail at once, so a server the network cannot reach (GameTDB, for one
-// tester) costs one timeout and not one per download.
-std::vector<std::string> g_unreachable;
+DownloadFailures g_unreachable;
+
+std::uint32_t download_time_ms() {
+    return static_cast<std::uint32_t>(ticks_to_millisecs(gettime()));
+}
 
 // `local_ok` false: a redirect from a server on the internet, which must
 // not lead to the player's own network even by a name that resolves there
@@ -84,25 +85,13 @@ bool exchange(const HttpUrl& url, const std::string& request, HttpResponse& resp
                 "), an address on this network, from a server on the internet; not followed";
         return false;
     }
-    // By address: GameTDB's names and covers come from one server under
-    // two names.
-    const std::string where = server.label();
-    // A network that came back may reach them now: the Wi-Fi may have been
-    // what failed.
-    static unsigned recoveries_seen = 0;
-    if (NetRecoveries() != recoveries_seen) {
-        recoveries_seen = NetRecoveries();
-        g_unreachable.clear();
-    }
-    if (std::find(g_unreachable.begin(), g_unreachable.end(), where) != g_unreachable.end()) {
-        error = url.host + " (" + where + ") could not be reached earlier; not tried again until the network reconnects";
+    if (g_unreachable.waiting(server, download_time_ms())) {
+        error = url.host + " (" + server.label() + ") could not be reached. Try again in a few seconds.";
         return false;
     }
     SocketTransport socket;
     if (!socket.connect(server, timeout_ms, error)) {
-        // Not the server's fault when the connection itself was just found
-        // lost (NetFailed during the pause before reconnecting).
-        if (!NetFailed()) g_unreachable.push_back(where);
+        g_unreachable.remember(server, download_time_ms());
         return false;
     }
     // Each read waits at most the socket's timeout; the whole answer gets
@@ -371,8 +360,7 @@ void RunNetworkTest() {
         NetServer server;
         if (ResolveServer("example.com", 80, server, why)) {
             // A diagnostic retries a previously unreachable endpoint too.
-            const std::string where = server.label();
-            g_unreachable.erase(std::remove(g_unreachable.begin(), g_unreachable.end(), where), g_unreachable.end());
+            g_unreachable.waiting(server, download_time_ms(), true);
             HttpUrl url;
             HttpResponse response;
             if (parse_http_url("http://example.com/", url, why)) {

@@ -34,7 +34,11 @@ PYTHON  ?= python3
 LIBOGC_INC ?= $(DEVKITPRO)/libogc/include
 LIBOGC_LIB ?= $(DEVKITPRO)/libogc/lib/wii
 
-PLUGINS := gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3
+PLUGINS := gamecube gcnet ctgpr ctgpupd pads appstore netplay wiinet mp3 ftp
+
+ftp_SRC := src/net/ftp.cpp src/data/nandlist.cpp src/data/sha256.cpp
+ftp_CXX := yes
+ftp_CXXFLAGS := -Iwii/online -Iwii/core
 .DEFAULT_GOAL := all
 OUT     := build-plugins
 SDDIR   := $(OUT)/plugins

@@ -185,6 +185,7 @@
 #include <network.h>
 #include "netpacks.hpp"
 #include "netsock.hpp"
+#include "ftpserver.hpp"
 #include "riftwii/gclan.hpp"
 #include "netshares.hpp"
 #include "netlaunch.hpp"
@@ -604,6 +605,7 @@ UpdateGUI(void *arg)
 			{
 				// The power button fades out more slowly, as the Wii Menu does.
 				const int step = ExitRequested == kExitPowerButton ? 6 : 15;
+				riftwii::wii::FtpStop();
 				if (ExitRequested == kExitPowerButton) LogPowerOffSource();
 				for(i = 0; i <= 255; i += step)
 				{
@@ -6908,11 +6910,13 @@ static bool AdapterLooked()
 	return riftwii::wii::GcAdapterMenuLooked() || diff_msec(g_adapterAllowedAt, gettime()) >= 1000;
 }
 
-static void StartScan(const FrontendState& state, riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything)
+static void StartScan(const FrontendState& state, riftwii::wii::DriveLook look = riftwii::wii::DriveLook::Everything,
+                      riftwii::wii::FileRefresh refresh = riftwii::wii::FileRefresh::None)
 {
 	using riftwii::wii::DriveLook;
 	riftwii::wii::DriveScanRequest request;
 	request.look = look;
+	request.refresh = refresh;
 	// A check still running is waited for below: not to its end.
 	if (g_scanning && g_quietScan) riftwii::wii::PrioritizeDriveScanForPlay();
 	g_quietScan = look == DriveLook::Everything && g_wholeLibrary && !g_freshLook;
@@ -6940,7 +6944,7 @@ static void StartScan(const FrontendState& state, riftwii::wii::DriveLook look =
 	}
 	// `look` SavedList: the caller has said whether a drive waits.
 	request.usb_waits = look == DriveLook::SavedList && g_usbHeld;
-	if (look != DriveLook::SavedList) {
+	if (look != DriveLook::SavedList && refresh != riftwii::wii::FileRefresh::Card) {
 		g_usbHeld = false;
 		g_usbFailed = false;
 	}
@@ -7212,13 +7216,15 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		// Home starts a fresh look when it next takes over the drives.
 		state.package_catalog = std::move(part.package_catalog);
 		state.prepared_choices = riftwii::wii::PreparedGameChoices{};
-		state.usb_catalog = riftwii::wii::ImageCatalog{};
-		state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
-		auto& emulatorGames = state.emulators.games;
-		emulatorGames.erase(std::remove_if(emulatorGames.begin(), emulatorGames.end(),
-			[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); }),
-			emulatorGames.end());
-		riftwii::wii::ConfigureEmulatorCovers(state.emulators);
+		if (!part.keep_usb_catalog) {
+			state.usb_catalog = riftwii::wii::ImageCatalog{};
+			state.usb_catalog.device = riftwii::wii::ImageDevice::Usb;
+			auto& emulatorGames = state.emulators.games;
+			emulatorGames.erase(std::remove_if(emulatorGames.begin(), emulatorGames.end(),
+				[](const riftwii::wii::EmulatorGame& game) { return riftwii::is_usb_path(game.path); }),
+				emulatorGames.end());
+			riftwii::wii::ConfigureEmulatorCovers(state.emulators);
+		}
 		g_packs = std::move(part.packs);
 		g_wholeLibrary = false;
 		g_scanned = false;
@@ -7239,7 +7245,7 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 		riftwii::wii::ForgetProfilePictures();
 		g_forgetPicturesAfterScan = false;
 	}
-	state.usb_catalog = std::move(part.catalog);
+	if (!part.keep_usb_catalog) state.usb_catalog = std::move(part.catalog);
 	if (part.extras_listed) {
 		state.channels = std::move(g_cardChannels);
 		g_cardChannels = {};
@@ -7271,7 +7277,7 @@ static void TakeUsbScanPart(FrontendState& state, riftwii::wii::DriveScanPart& p
 	// again (Look for games at start off). A look that kept the saved list
 	// found no games to write.
 	if (part.look == DriveLook::Everything) {
-		g_rememberedUsb = riftwii::wii::UsbAfterLook(part.ok);
+		if (!part.keep_usb_catalog) g_rememberedUsb = riftwii::wii::UsbAfterLook(part.ok);
 		g_channelNamesIn = g_lookLanguage;
 		g_placeUnread = g_cardPlaceUnread || part.place_unread;
 		g_wholeLibrary = g_rememberedUsb != riftwii::RememberedUsb::Unread && !g_placeUnread;
@@ -7736,6 +7742,67 @@ static bool AskShareField(std::string& text, const std::string& title, std::size
 	return true;
 }
 
+static bool g_ftpAutoPending = false;
+static bool g_showFtpRescanNotice = false;
+
+static std::string FtpFailureMessage(const riftwii::wii::FtpStatus& status)
+{
+	using riftwii::wii::FtpFailure;
+	switch (status.failure) {
+		case FtpFailure::Plugin:
+			return riftwii::wii::FtpPluginError();
+		case FtpFailure::Network:
+			return tr("Could not connect to your home network. Check the Wii's internet settings, then try again.");
+		case FtpFailure::Port:
+			return tr("FTP could not open port {1}.", {std::to_string(status.port)});
+		case FtpFailure::Worker:
+			return tr("RiftWii could not start the FTP task. Restart RiftWii and try again.");
+		case FtpFailure::Connection:
+			return tr("FTP lost its connection. Check the network and start FTP again.");
+		case FtpFailure::Storage:
+			return tr("FTP cannot start. SD card and USB access are off.");
+		default:
+			return tr("FTP could not start. Check the network and port.");
+	}
+}
+
+// Stopping here cancels a queued start without changing the next boot's preference.
+static void ToggleFtpServer()
+{
+	using namespace riftwii::wii;
+	g_ftpAutoPending = false;
+	if (FtpSnapshot().enabled()) {
+		FtpStop();
+		return;
+	}
+	auto options = riftwii::ftp::load(riftwii::wii::Settings().other);
+	if (!options.ready()) {
+		ShowPopup(tr("FTP server"), tr("FTP cannot start. Check your user name and password."), tr("OK"));
+		return;
+	}
+	if (!options.warned) {
+		const auto warning = options.protect
+			? tr("Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network.")
+			: tr("Anyone on this network can download shared files without a password. Use a trusted network.");
+		if (ShowPopupSafeFirst(tr("Start FTP?"), warning, tr("Cancel"), tr("Start FTP")) != 1) return;
+		options.warned = true;
+		auto& fields = riftwii::wii::Settings().other;
+		const auto before = fields;
+		options.save(fields);
+		if (!SaveSettings()) {
+			fields = before;
+			ShowPopup(tr("FTP server"), tr("Could not save FTP settings."), tr("OK"));
+			return;
+		}
+	}
+	NetStopMenuRetry();
+	if (NetBackgroundBusy()) {
+		ShowPopup(tr("FTP server"), tr("The network is busy. Try again when the download finishes."), tr("OK"));
+		return;
+	}
+	FtpStart(options);
+}
+
 static bool SaveShareChange(const std::string& original, std::size_t line,
 	const riftwii::netshare::Address* address)
 {
@@ -7987,6 +8054,20 @@ static bool RemoveNetplayFiles()
 	return true;
 }
 
+static const char* FtpUsbBusyMessage()
+{
+	return tr("FTP is using the USB drive. Wait for it to finish or stop FTP on Home.");
+}
+
+// Reserve USB before the write hold. A check alone would let a new FTP
+// transfer start between the confirmation and the first drive access.
+static bool CanWriteDrive(const riftwii::wii::PauseFtpUsb& pause)
+{
+	if (!pause.busy) return true;
+	ShowPopup(tr("FTP server"), FtpUsbBusyMessage(), tr("OK"));
+	return false;
+}
+
 static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNandAction action,
 	std::uint64_t title, const std::string& label)
 {
@@ -8008,6 +8089,8 @@ static bool RunEmulatedNandAction(const std::string& folder, riftwii::wii::EmuNa
 	bool ok = false;
 	std::string error;
 	{
+		const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder));
+		if (!CanWriteDrive(pause)) return false;
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
@@ -8036,6 +8119,9 @@ static bool RunEmulatedNandCopy(const std::string& folder, const std::string& de
 	bool alreadyThere = false;
 	std::string error;  // English, for session.log
 	{
+		const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder) ||
+			riftwii::shared_nand_on_usb(destination));
+		if (!CanWriteDrive(pause)) return false;
 		const CardWriteHold hold;
 		PopupBox box(tr("Emulated NAND"), tr("Working..."), {}, {});
 		ResumeGui();
@@ -8157,6 +8243,8 @@ static bool MenuOneMii(const std::string& folder, const std::string& name, std::
 		bool ok = false;
 		std::string error;
 		{
+			const riftwii::wii::PauseFtpUsb pause(riftwii::shared_nand_on_usb(folder));
+			if (!CanWriteDrive(pause)) return false;
 			const CardWriteHold hold;
 			RunBehindBox(tr("Miis"), tr("Working..."), [&] {
 				ok = emunand_manager_change_mii(folder, change, slot, error);
@@ -9076,6 +9164,8 @@ static int MenuSource(FrontendState& state)
 	GuiText actionHint("", 17, skin::kInk);
 	std::string searchLabel;
 	std::string settingsLabel;
+	auto previousFtpState = riftwii::wii::FtpState::Off;
+	bool ftpLogFailed = false;
 	std::string shownActionLabel;
 	const auto setButtonHints = [&] {
 		settingsLabel = (g_homePadHints ? "Z: " : "") + std::string(tr("Settings"));
@@ -9108,6 +9198,7 @@ static int MenuSource(FrontendState& state)
 	LcdClock lcd(320, 351, 40);
 	lcd.SetClock(clock);
 	GuiText dateTxt(date.c_str(), 20, skin::kInkSoft);
+	bool showingFtpAddress = false;
 	// About 9 px under the bottom of the bar's dip (y 401).
 	Place(dateTxt, 0, 406, true);
 	// Ending by y 450, inside a TV's overscan (y 456): one line under the
@@ -9165,6 +9256,10 @@ static int MenuSource(FrontendState& state)
 		WPAD_CLASSIC_BUTTON_ZR, 0, WIIDRC_BUTTON_R,
 		&skin::layoutIcons[HomeLayoutIndex(riftwii::wii::Settings().home_tiles)], 0.5f);
 	HomeLayoutKey layoutKey(layoutBtn);
+	SkinButton ftpBtn(skin::roundBtn, skin::roundBtnOver, 2, layoutX + 44, layoutY,
+		tr("FTP"), 0, 0, 0, nullptr, 0.5f);
+	ftpBtn.text.SetFontSize(13);
+	ftpBtn.text.SetColor({105, 110, 116, 255});
 	// Point at the search button and hold B on a Wii Remote: a game at
 	// random starts, as Start on its page would. Long enough (about a
 	// second) that a B pressed in passing is not taken for it.
@@ -9187,13 +9282,14 @@ static int MenuSource(FrontendState& state)
 
 	// Down from the grid's bottom row lights the bar's buttons, left to
 	// right; Up goes back to the same tile.
-	SkinButton* const barButtons[5] = {&filterBtn, &layoutBtn, &storeBtn, &searchBtn, &settingsBtn};
+	SkinButton* const barButtons[] = {&filterBtn, &layoutBtn, &ftpBtn, &storeBtn, &searchBtn, &settingsBtn};
+	constexpr int barCount = sizeof(barButtons) / sizeof(barButtons[0]);
 	unsigned gridMoves = grid.Moves();
 	ButtonKeys barKeys({std::begin(barButtons), std::end(barButtons)},
 		[&](GuiTrigger* t, const riftwii::KeyPress& press, riftwii::BarKeys& keys) {
-			float centres[5];
-			bool shown[5];
-			for (int i = 0; i < 5; ++i) {
+			float centres[barCount];
+			bool shown[barCount];
+			for (int i = 0; i < barCount; ++i) {
 				GuiButton& button = barButtons[i]->button;
 				shown[i] = button.IsVisible();
 				centres[i] = button.GetLeft() + button.GetWidth() / 2.0f;
@@ -9214,7 +9310,7 @@ static int MenuSource(FrontendState& state)
 				content.x = x + width / 2;
 			}
 			const bool had = keys.active();
-			riftwii::home_bar_keys(keys, g_homeBarLast, press, content, centres, shown, 5);
+			riftwii::home_bar_keys(keys, g_homeBarLast, press, content, centres, shown, barCount);
 			// Also on the frame the keys come back, so the Up that brought
 			// them does not move a row as well.
 			const bool parked = had || keys.active();
@@ -9245,6 +9341,7 @@ static int MenuSource(FrontendState& state)
 	w.Append(&searchBtn.button);
 	w.Append(&storeBtn.button);
 	w.Append(&layoutBtn.button);
+	w.Append(&ftpBtn.button);
 	w.Append(&layoutKey);
 	w.Append(&rescanBtn);
 	w.Append(&exitBtn);
@@ -9260,7 +9357,10 @@ static int MenuSource(FrontendState& state)
 	// once. Home is built again each time Settings or a game's page is
 	// left, and a tester saw "Menu font: Wii Menu" pop up every time; the
 	// status line keeps the news until a game is opened.
-	if (!g_homeNotice.empty() && !g_homeNoticeShown) {
+	if (g_showFtpRescanNotice) {
+		toast.Show(tr("RiftWii will scan the drives when USB transfers finish."), false);
+		g_showFtpRescanNotice = false;
+	} else if (!g_homeNotice.empty() && !g_homeNoticeShown) {
 		toast.Show(g_homeNotice, false);
 		g_homeNoticeShown = true;
 	}
@@ -9990,6 +10090,11 @@ static int MenuSource(FrontendState& state)
 		// (the covers stop after three failures in a row), so Home tries it
 		// again itself after each pause; its coming back is what starts the
 		// downloads again (above).
+		if (g_ftpAutoPending && !g_sdGone && !g_sdRemovalPending && !g_scanning && !networkTaken()) {
+			const auto options = riftwii::ftp::load(riftwii::wii::Settings().other);
+			g_ftpAutoPending = false;
+			if (options.automatic) riftwii::wii::FtpStart(options);
+		}
 		if (riftwii::wii::Settings().online && riftwii::wii::NetRetryDue() && !networkTaken())
 			riftwii::wii::NetRetryInBackground();
 		// GameTDB's database read for the drives' games, on the network's
@@ -10510,6 +10615,8 @@ static int MenuSource(FrontendState& state)
 				if (g_sdRemovalPending && !g_sdGone && riftwii::wii::DriveScanDone() && !g_scanning &&
 					!grid.Carrying() && !riftwii::wii::NetBackgroundBusy()) {
 					riftwii::wii::logf("SD card: taken out; unmounted until it is back in\n");
+					riftwii::wii::FtpStop();
+					g_ftpAutoPending = false;
 					SdWatchUnmountForRemoval();
 					riftwii::wii::ForgetGameInfo();
 					g_sdGone = true;
@@ -10682,17 +10789,37 @@ static int MenuSource(FrontendState& state)
 			setButtonHints();
 			showStatus();
 		}
-		ClearStaleButtons({&filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button},
+		using riftwii::ftp::Refresh;
+		auto ftpRefresh = Refresh::None;
+		const auto ftpStatus = riftwii::wii::FtpMenuStatus();
+		using riftwii::wii::FtpState;
+		if (ftpStatus.state != previousFtpState) {
+			GXColor color = {105, 110, 116, 255};
+			if (ftpStatus.state == FtpState::Listening) color = {10, 130, 55, 255};
+			if (ftpStatus.state == FtpState::Transferring || ftpStatus.state == FtpState::Starting)
+				color = {0, 95, 190, 255};
+			if (ftpStatus.state == FtpState::Failed) {
+				color = {191, 35, 27, 255};
+				toast.Show(FtpFailureMessage(ftpStatus), true);
+			}
+			ftpBtn.text.SetColor(color);
+			previousFtpState = ftpStatus.state;
+		}
+		if (ftpStatus.log_failed && !ftpLogFailed) toast.Show(tr("Could not save the FTP log."), true);
+		ftpLogFailed = ftpStatus.log_failed;
+		ClearStaleButtons({&ftpBtn.button, &filterBtn.button, &settingsBtn.button, &searchBtn.button, &storeBtn.button, &layoutBtn.button},
 			barKeys.Lit());
 		// A hover name fades in while the pointer rests on its button, and out after.
 		const bool settingsHovered = settingsBtn.button.GetState() == STATE::SELECTED;
 		const bool filterHovered = filterBtn.button.GetState() == STATE::SELECTED;
 		const bool layoutHovered = layoutBtn.button.GetState() == STATE::SELECTED;
 		const bool searchHovered = searchBtn.button.GetState() == STATE::SELECTED;
+		const bool ftpHovered = ftpBtn.button.GetState() == STATE::SELECTED;
 		const bool storeHovered = storeBtn.button.GetState() == STATE::SELECTED;
 		const char* nextActionLabel = nullptr;
 		if (layoutHovered) nextActionLabel = tr("Layout");
 		else if (searchHovered) nextActionLabel = searchLabel.c_str();
+		else if (ftpHovered) nextActionLabel = ftpStatus.enabled() ? tr("Stop FTP") : tr("Start FTP");
 		else if (storeHovered) nextActionLabel = tr("Rift Store");
 		else if (filterHovered) nextActionLabel = tr("Show");
 		else if (settingsHovered) nextActionLabel = settingsLabel.c_str();
@@ -10700,7 +10827,7 @@ static int MenuSource(FrontendState& state)
 			shownActionLabel = nextActionLabel;
 			actionHint.SetText(nextActionLabel);
 		}
-		const bool actionHovered = layoutHovered || searchHovered || storeHovered || filterHovered || settingsHovered;
+		const bool actionHovered = ftpHovered || layoutHovered || searchHovered || storeHovered || filterHovered || settingsHovered;
 		actionHintAlpha = std::clamp(actionHintAlpha + (actionHovered ? 40 : -40), 0, 255);
 		actionHint.SetAlpha(actionHintAlpha);
 		actionHint.SetVisible(actionHintAlpha > 0);
@@ -10731,7 +10858,21 @@ static int MenuSource(FrontendState& state)
 			clock = nowClock;
 			date = nowDate;
 			lcd.SetClock(clock);
-			dateTxt.SetText(date.c_str());
+			if (!showingFtpAddress) dateTxt.SetText(date.c_str());
+		}
+		// Use the date line while pointing at FTP. Putting the address
+		// beside the action would push the action under the Wii pointer.
+		const bool showFtpAddress = ftpHovered && ftpStatus.address &&
+			(ftpStatus.state == FtpState::Listening || ftpStatus.state == FtpState::Transferring);
+		if (showFtpAddress != showingFtpAddress) {
+			showingFtpAddress = showFtpAddress;
+			dateTxt.SetFontSize(showFtpAddress ? 15 : 20);
+			if (showFtpAddress) {
+				const auto address = riftwii::wii::NetServer{ftpStatus.address, ftpStatus.port}.label();
+				dateTxt.SetText(tr("IP: {1}", {address}).c_str());
+			} else {
+				dateTxt.SetText(date.c_str());
+			}
 		}
 
 		int movedFrom = -1, movedTo = -1;
@@ -11282,6 +11423,17 @@ static int MenuSource(FrontendState& state)
 				LearnHomeHints();
 				menu = MENU_OPTIONS;
 			}
+		} else if (ftpBtn.Clicked()) {
+			ftpBtn.button.ResetState();
+			const bool locked = riftwii::parental_rules(riftwii::wii::Settings()).lock_settings;
+			if (g_sdGone || g_sdRemovalPending) {
+				toast.Show(tr("Put the SD card back in first."), true);
+			} else if (g_scanning && !ftpStatus.enabled()) {
+				toast.Show(tr("RiftWii is still reading the drives."), false);
+			} else if (!grid.Carrying() && !grid.CoverZoomed() &&
+				(!locked || AskParentalPin(tr("Type the PIN to open Settings.")))) {
+				ToggleFtpServer();
+			}
 		} else if (storeBtn.Clicked()) {
 			storeBtn.button.ResetState();
 			// As Settings > Online > Rift Store opens it, with the same
@@ -11409,10 +11561,15 @@ static int MenuSource(FrontendState& state)
 			// Shown at once; settings.txt follows a moment later (viewSave).
 			viewSave.ask(false);
 			refreshView();
-		} else if (rescanBtn.GetState() == STATE::CLICKED) {
+		} else if (rescanBtn.GetState() == STATE::CLICKED ||
+			(!g_scanning && !g_sdGone && !g_sdRemovalPending && !grid.Carrying() && !grid.CoverZoomed() &&
+			 (ftpRefresh = riftwii::wii::FtpRefreshDue()) != Refresh::None)) {
+			const bool manual = rescanBtn.GetState() == STATE::CLICKED;
 			rescanBtn.ResetState();
 			if (g_sdGone) {
 				toast.Show(tr("Put the SD card back in first."), true);
+			} else if (manual && riftwii::wii::FtpDeferRescan()) {
+				toast.Show(tr("RiftWii will scan the drives when USB transfers finish."), false);
 			} else if (g_scanning && !stopCheck(kOpenWaitMs)) {
 				toast.Show(tr("RiftWii is still reading the drives."), false);
 			} else {
@@ -11422,8 +11579,13 @@ static int MenuSource(FrontendState& state)
 				g_forgetPicturesAfterScan = true;
 				riftwii::wii::RelistVsdCodeBuilds();
 				riftwii::wii::RejudgeUnlistedChannels();
+				using riftwii::wii::FileRefresh;
+				const bool detect = manual || ftpRefresh == Refresh::Rescan;
+				if (ftpRefresh == Refresh::Rescan)
+					logf("Home: starting the queued USB rescan after FTP.\n");
+				const auto changed = ftpRefresh == Refresh::Mounted ? FileRefresh::CardAndUsb : FileRefresh::Card;
 				g_freshLook = true;
-				StartScan(state);
+				StartScan(state, riftwii::wii::DriveLook::Everything, detect ? FileRefresh::None : changed);
 				riftwii::wii::ForgetAppIcons();
 				riftwii::wii::RescanHomebrewApps();
 				refresh(true);
@@ -15176,6 +15338,12 @@ static bool RunSaveDownload(const riftwii::SaveListing* save, const std::string&
 	std::uint64_t title_id, std::string& backup, std::string& error)
 {
 	namespace saves = riftwii::wii::saves;
+	const riftwii::wii::PauseFtpUsb pause(save && riftwii::shared_nand_on_usb(destination));
+	if (pause.busy) {
+		// MenuGetSave already shows the reason for an unsuccessful install.
+		error = FtpUsbBusyMessage();
+		return false;
+	}
 	ProgressBar bar(56, 280, 528);
 	PopupBox box(tr("Get a save"), tr("Downloading..."), "", tr("Cancel"));
 	box.CenterCancel();
@@ -17445,6 +17613,8 @@ static bool AskCheatValues(const FrontendState& state, const riftwii::Cheat& c, 
 		if (keys.Result() < 0) return false;
 		f.value = keys.Text();
 	}
+	const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(state.model.game.cheat_source));
+	if (!CanWriteDrive(pause)) return false;
 	if (!riftwii::wii::FillCheatValues(state.model.game.cheat_source, c.name, fields, state.game_revision, error)) return false;
 	values.clear();
 	for (const riftwii::CheatField& f : riftwii::wii::CheatFields(state.model.game.cheat_source, c.name, state.game_revision))
@@ -17497,6 +17667,9 @@ static bool EditCheatCode(const FrontendState& state, const std::string& name)
 		[&](int row, const PageAside&) {
 			if (row == 1) return true;
 			if (row == 0) {
+				// A replacement between this check and Save would lose the new file.
+				const riftwii::wii::PauseFtpUsb pause(riftwii::is_usb_path(path));
+				if (!CanWriteDrive(pause)) return false;
 				std::string current;
 				const bool readable = riftwii::wii::ReadGameCheatText(path, current);
 				const bool unchanged = readable && current == original;
@@ -20226,6 +20399,10 @@ static bool MenuManageGame(FrontendState& state)
 				bool ok = false;
 				std::vector<std::string> remaining;
 				{
+					// Even SD games can have covers or cheats on USB. Reserve
+					// both parts of the operation before removing the first file.
+					const riftwii::wii::PauseFtpUsb pause(true);
+					if (!CanWriteDrive(pause)) return false;
 					// HOME and power must wait until all file writes have finished.
 					const riftwii::wii::CardWriteHold hold;
 					ResumeGui();
@@ -25309,6 +25486,11 @@ static int MenuSettingsSection(FrontendState& state, SettingsSection section, bo
 					OpenPage(w, [&] { MenuNetworkShares(); });
 					break;
 				case kRescan:
+					if (riftwii::wii::FtpDeferRescan()) {
+						g_showFtpRescanNotice = true;
+						menu = MENU_SOURCE;
+						break;
+					}
 					WaitForDriveScan(noteTxt);
 					riftwii::wii::RelistVsdCodeBuilds();
 					riftwii::wii::RejudgeUnlistedChannels();
@@ -26584,6 +26766,10 @@ static bool InstallCtgpUpdateIfWaiting(FrontendState& state)
 int MainMenu(int menu, FrontendState& state)
 {
 	int currentMenu = menu;
+	// Leave credentials and permission checks until a requested start.
+	const auto& other = riftwii::wii::Settings().other;
+	const auto automatic = other.find("ftp_auto");
+	g_ftpAutoPending = menu == MENU_SOURCE && automatic != other.end() && automatic->second == "on";
 	const bool startupCancelled = riftwii::wii::FinishStartupInput();
 	if (startupCancelled) logf("Home: B held during startup skipped starting the last game.\n");
 	g_lastGameStartPending = menu == MENU_SOURCE && riftwii::wii::Settings().start_last_game &&
@@ -26681,6 +26867,23 @@ menu_loop:
 	}
 
 	logf("Screen: %s\n", ScreenName(currentMenu));
+	// All launches leave through here, including GameCube games, channels
+	// and homebrew. No queued start may outlive this menu session.
+	g_ftpAutoPending = false;
+	// A healthy transfer can take minutes. The player can stop it here.
+	// Stalled data sockets still have their own timeout.
+	riftwii::wii::FtpDrain();
+	if (riftwii::wii::FtpSnapshot().state == riftwii::wii::FtpState::Transferring) {
+		HaltGui();
+		PopupBox box(tr("FTP server"), tr("Waiting for the FTP transfer to finish..."), "", tr("Stop"));
+		while (riftwii::wii::FtpSnapshot().state == riftwii::wii::FtpState::Transferring) {
+			ResumeGui();
+			usleep(20000);
+			HaltGui();
+			if (box.Pressed()) break;
+		}
+	}
+	riftwii::wii::FtpStop();
 	// Leaving the menu from Settings while the drives were still being read
 	// (a channel, HOME > exit): the scan is over before anything else takes
 	// the drives, the wait said on screen (a big USB drive takes seconds).

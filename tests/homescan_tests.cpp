@@ -24,6 +24,8 @@ int worker_starts = 0;
 int worker_joins = 0;
 int sd_reads = 0;
 int usb_reads = 0;
+int reused_catalogs = 0;
+int mounted_reads = 0;
 // Counts calls into ProbeSdWrite, not actual probe I/O runs: the real helper
 // guard prevents repeat I/O, but this mock still counts every scan call.
 int probe_entries_into_probe = 0;
@@ -133,6 +135,7 @@ void ProbeSdWrite(bool) {
 void (*during_sd_games)() = nullptr;
 void (*during_usb_search)() = nullptr;
 bool usb_keep_open = false;
+bool ftp_using_usb = false;
 bool usb_drive_there = true;
 bool (*usb_search_stop)() = nullptr;
 bool usb_search_was_stopped = false;
@@ -155,10 +158,17 @@ bool scan_sd_games(ImageCatalog& out, std::string&, bool (*stop)()) {
     return true;
 }
 
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), bool keep_open) {
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)(), UsbScanMode mode,
+                    bool* keep_catalog) {
     EXPECT(!DriveScanDone());
+    if (ftp_using_usb && keep_catalog) {
+        *keep_catalog = true;
+        ++reused_catalogs;
+        return true;
+    }
     ++usb_reads;
-    usb_keep_open = keep_open;
+    usb_keep_open = mode != UsbScanMode::Detect;
+    if (mode == UsbScanMode::RefreshMounted) ++mounted_reads;
     usb_search_was_stopped = false;
     if (during_usb_search) during_usb_search();
     if (!usb_drive_there) {
@@ -294,7 +304,7 @@ std::string RefreshNetworkPacks(const std::function<void(const char*)>&,
     if (!usb_drive_there) return {};
     // A server's XML may live in the custom USB pack folder. The drive
     // must already be mounted when its network settings are read.
-    EXPECT(usb_reads >= sd_reads);
+    EXPECT(usb_reads + reused_catalogs >= sd_reads);
     return {};
 }
 
@@ -664,5 +674,55 @@ int main(int argc, char** argv) {
     wii_has_deleted_channel = false;
     EXPECT(TakeSdScan(part) && part.channels.size() == 1 && !part.channels[0].deleted);
     EXPECT(TakeUsbScan(part));
+
+    // An SD upload cannot restart the USB driver. Keep the previously
+    // published USB games while updating mods and the card library.
+    const int previous_reads = usb_reads;
+    EXPECT(mounted_reads == 0);
+    ++reused_catalogs;
+    DriveScanRequest changed;
+    changed.refresh = FileRefresh::Card;
+    RequestDriveScan(changed);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && part.ok);
+    EXPECT(TakeUsbScan(part) && part.ok && part.keep_usb_catalog);
+    EXPECT(usb_reads == previous_reads);
+    EXPECT(part.package_catalog.ready && part.package_catalog.files.size() == 2);
+
+    // Press Play during the card refresh. Deferring the rest of the
+    // library must still preserve Home's previously published USB list.
+    ++reused_catalogs;
+    during_sd_games = [] { PrioritizeDriveScanForPlay(); };
+    RequestDriveScan(changed);
+    WaitDriveScan();
+    during_sd_games = nullptr;
+    EXPECT(TakeSdScan(part));
+    EXPECT(TakeUsbScan(part) && part.library_deferred && part.keep_usb_catalog);
+    EXPECT(usb_reads == previous_reads);
+
+    // USB writes require fresh file views but no device discovery.
+    changed.refresh = FileRefresh::CardAndUsb;
+    RequestDriveScan(changed);
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && part.ok);
+    EXPECT(TakeUsbScan(part) && part.ok && !part.keep_usb_catalog);
+    EXPECT(mounted_reads == 1 && usb_reads == previous_reads + 1);
+    EXPECT(part.catalog.status == "new USB result");
+
+    // A transfer began while Home read the card. This scan must return
+    // without waiting for the transfer or publishing an empty USB list.
+    ftp_using_usb = true;
+    RequestDriveScan();
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && part.ok);
+    EXPECT(TakeUsbScan(part) && part.ok && part.keep_usb_catalog && !part.usb_search_left);
+    EXPECT(usb_reads == previous_reads + 1);
+    ftp_using_usb = false;
+
+    // A manual scan still probes the drives.
+    RequestDriveScan();
+    WaitDriveScan();
+    EXPECT(TakeSdScan(part) && TakeUsbScan(part));
+    EXPECT(!part.keep_usb_catalog && mounted_reads == 1 && usb_reads == previous_reads + 2);
     return failures == 0 ? 0 : 1;
 }

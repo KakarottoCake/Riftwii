@@ -25,7 +25,8 @@ std::tm make_time(int year, int month, int day, int hour, int minute, int second
 
 // Every format RiftWii prints a date with comes out as strftime's.
 void test_matches_strftime() {
-    const char* const formats[] = {"%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y%m%d-%H%M%S", "%Y-%m-%d %H:%M", "100%% at %H:%M"};
+    const char* const formats[] = {"%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y%m%d-%H%M%S", "%Y-%m-%d %H:%M",
+                                   "%H:%M:%S  ", "100%% at %H:%M"};
     const std::tm times[] = {make_time(2026, 12, 10, 9, 5, 3), make_time(2000, 1, 1, 0, 0, 0),
                              make_time(2099, 12, 31, 23, 59, 59), make_time(2038, 1, 19, 3, 14, 7)};
     for (const char* format : formats) {

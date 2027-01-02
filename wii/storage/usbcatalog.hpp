@@ -111,9 +111,13 @@ struct LaunchSource {
 // Entries that cannot be proven to be Wii images are skipped with their first
 // failure retained in status. The USB volume must expose 512-byte sectors.
 // Mounts USB even if Home defers the game listing to start an SD game.
-// `keep_open`: a drive that is open already is listed as it is, not looked
-// for and mounted again.
-bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)() = nullptr, bool keep_open = false);
+enum class UsbScanMode {
+    Detect,          // A manual scan can pick a different drive.
+    KeepOpen,        // Continue an interrupted scan.
+    RefreshMounted,  // Discard cached file views after a USB upload, without probing for a drive.
+};
+bool scan_usb_games(ImageCatalog& out, std::string& error, bool (*defer_listing)() = nullptr,
+                    UsbScanMode mode = UsbScanMode::Detect, bool* keep_catalog = nullptr);
 // While no USB drive has been listed yet, the search for one (up to 10 s)
 // also ends when this says so. Null: only when its time is up.
 void SetUsbSearchStop(bool (*stop)());

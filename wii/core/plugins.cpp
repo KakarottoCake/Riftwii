@@ -86,10 +86,11 @@ constexpr std::size_t kMaxPlugins = 8;
 struct Slot {
     bool used;
     bool loaded;
+    bool independent;
     char name[kPluginNameBytes + 1];
     char stamp[kPluginStampBytes + 1];
     u32 version;
-    u32 base;          // in the arena
+    u32 base;          // in the arena, or a private block for a background service
     u32 memory_bytes;  // image, .bss and state
     u32 image_bytes;
     u32 shutdown;      // address, 0 for none
@@ -132,7 +133,7 @@ Slot* NewSlot(const char* name) {
 
 bool ArenaInUse() {
     for (const Slot& slot : g_slots) {
-        if (slot.loaded) return true;
+        if (slot.loaded && !slot.independent) return true;
     }
     return false;
 }
@@ -753,20 +754,30 @@ bool LoadInto(Slot& slot, const std::string& path, Refused& refused) {
     if (refused.refusal != PluginRefusal::None) return false;
 
     // Only now, with every size known to fit: the arena and the read.
-    if (!ReserveArena()) {
+    // A background service can outlive a store visit. Its image must
+    // neither pin the arena nor be overwritten when that arena is reused.
+    if (!slot.independent && !ReserveArena()) {
         refused.refusal = PluginRefusal::NoMemory;
         refused.why = "MEM2 has no room for the plugin arena";
         return false;
     }
     const u32 arena_mark = g_arena_next;
-    u8* image = static_cast<u8*>(ArenaTake(header.memory_bytes()));
+    const auto bytes = header.memory_bytes();
+    u8* image = static_cast<u8*>(slot.independent
+        ? (can_allocate(bytes) ? memalign(32, bytes) : nullptr) : ArenaTake(bytes));
     if (image == nullptr) {
         refused.refusal = PluginRefusal::NoMemory;
-        Say(refused.why, "the arena has %u bytes left, it needs %u", static_cast<unsigned>(g_arena_hi - g_arena_next),
-            static_cast<unsigned>(header.memory_bytes()));
+        if (slot.independent)
+            Say(refused.why, "the service needs %u free bytes", static_cast<unsigned>(bytes));
+        else
+            Say(refused.why, "the arena has %u bytes left, it needs %u",
+                static_cast<unsigned>(g_arena_hi - g_arena_next), static_cast<unsigned>(bytes));
         return false;
     }
-    const auto give_back = [&] { g_arena_next = arena_mark; };
+    const auto give_back = [&] {
+        if (slot.independent) std::free(image);
+        else g_arena_next = arena_mark;
+    };
     std::vector<std::uint8_t> relocs;
     if (!try_resize(relocs, std::size_t(header.reloc_count) * kPluginRelocBytes)) {
         give_back();
@@ -887,6 +898,7 @@ const rwp_plugin* Use(const char* name, std::string* message) {
         if (message) *message = Message(PluginRefusal::NoMemory, name, "", "");
         return nullptr;
     }
+    slot->independent = std::strcmp(name, "ftp") == 0;
     const std::string path = FilePath(name);
     const u64 started = gettime();
     Refused refused;
@@ -941,12 +953,25 @@ static void ShutDownSlot(Slot& slot, const char* why) {
 void Shutdown(const char* name, const char* why) {
     if (!Loaded(name)) return;
     Slot* const slot = Find(name);
+    if (slot->independent) return;  // Its owner must stop the worker first.
     for (const Slot& other : g_slots) {
-        if (&other == slot || !other.loaded) continue;
+        if (&other == slot || !other.loaded || other.independent) continue;
         ShutDownSlot(*slot, why);
         return;  // the arena stays for `other`
     }
     ShutdownAll(why);
+}
+
+void UnloadService(const char* name) {
+    // The owner must join its worker before freeing executable memory.
+    Slot* slot = Find(name);
+    if (!slot || !slot->independent) return;
+    if (slot->loaded) {
+        ShutDownSlot(*slot, "service stopped");
+        std::free(reinterpret_cast<void*>(slot->base));
+        logf("Plugins: %s stopped and released %u bytes.\n", slot->name, static_cast<unsigned>(slot->memory_bytes));
+    }
+    *slot = {};
 }
 
 void ShutdownAll(const char* why) {
@@ -957,7 +982,7 @@ void ShutdownAll(const char* why) {
     const bool resume_mp3 = MenuMusicPauseForPluginShutdown();
     bool any = false;
     for (Slot& slot : g_slots) {
-        if (!slot.loaded) continue;
+        if (!slot.loaded || slot.independent) continue;
         any = true;
         ShutDownSlot(slot, why);
     }

@@ -6795,6 +6795,63 @@ msgstr "1件のチート"
 msgid "{1} cheats"
 msgstr "{1}件のチート"
 
+msgid "RiftWii will scan the drives when USB transfers finish."
+msgstr "USB転送が終わるとドライブを確認します。"
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "FTPサーバー"
+
+msgid "Start FTP"
+msgstr "FTPを開始"
+
+msgid "Stop FTP"
+msgstr "FTPを停止"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "FTPを開始できません。ネットワークとポートを確認してください。"
+
+msgid "Could not save the FTP log."
+msgstr "FTPログを保存できません。"
+
+msgid "Start FTP?"
+msgstr "FTPを開始しますか？"
+
+msgid "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network."
+msgstr "パスワードを知っている人はファイルの送信とフォルダーの作成ができます。FTPはファイルとパスワードを暗号化しません。信頼できるネットワークで使ってください。"
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "FTPを開始できません。RiftWiiを再起動してもう一度試してください。"
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "FTPの接続が切れました。ネットワークを確認してFTPを再開してください。"
+
+msgid "Could not save FTP settings."
+msgstr "FTP設定を保存できません。"
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "FTP転送の終了を待っています..."
+
+msgid "Anyone on this network can download shared files without a password. Use a trusted network."
+msgstr "このネットワークのだれでもパスワードなしで共有ファイルをダウンロードできます。信頼できるネットワークを使ってください。"
+
+msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
+msgstr "FTPがUSBドライブを使用中です。終わるまで待つか、ホームでFTPを停止してください。"
+
+msgid "FTP could not open port {1}."
+msgstr "FTP はポート {1} を開けませんでした。"
+
+msgid "FTP cannot start. Check your user name and password."
+msgstr "FTP を開始できません。ユーザー名とパスワードを確認してください。"
+
+msgid "FTP cannot start. SD card and USB access are off."
+msgstr "FTP を開始できません。SD カードと USB へのアクセスがオフです。"
+
 msgid "Save states"
 msgstr "ステートセーブ"
 

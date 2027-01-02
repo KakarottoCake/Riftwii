@@ -30,7 +30,11 @@ constexpr unsigned kIosAddressSize = 8;
 // seconds; fails when no connection is set up or it cannot be reached.
 // An explicit diagnostic may bypass the automatic-download retry cooldown.
 bool NetStart(std::string& error, bool retry = false);
+// A pack scan is finished, but a local FTP session may still need IOS.
+void NetStopIfIdle();
 void NetStop();
+// A single non-blocking send. The FTP worker shares the existing IOS send lock.
+std::int32_t NetSendOnce(std::int32_t socket, const void* data, std::size_t length);
 // After all launch-time network work, while the log and card are open.
 // Cancels cancellable jobs, waits for the rest and closes IOS's sockets.
 void NetStopForLaunch();
@@ -88,6 +92,23 @@ struct NetServer {
     std::string folder() const; // "192.168.1.20_1137", the cache folder's name
 };
 bool ParseServerFolder(const std::string& name, NetServer& out);
+
+// Don't pay a full timeout per cover in a batch. Local FTP can keep
+// the network up throughout an Internet outage, so a reconnect cannot
+// be the only way a failed download gets another chance.
+class DownloadFailures {
+public:
+    bool waiting(const NetServer& server, std::uint32_t now_ms, bool force = false);
+    void remember(const NetServer& server, std::uint32_t now_ms);
+
+private:
+    struct Failure {
+        NetServer server;
+        std::uint32_t time;
+    };
+    std::vector<Failure> recent;
+    unsigned recoveries = 0;
+};
 
 // An address as written in <network address>: dotted IPv4 or a host name.
 // Names are asked of Cloudflare's DNS (1.1.1.1, then 1.0.0.1), then

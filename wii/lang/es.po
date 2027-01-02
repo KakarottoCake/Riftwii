@@ -6795,6 +6795,63 @@ msgstr "1 truco"
 msgid "{1} cheats"
 msgstr "{1} trucos"
 
+msgid "RiftWii will scan the drives when USB transfers finish."
+msgstr "RiftWii buscará juegos al terminar las transferencias USB."
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "FTP server"
+msgstr "Servidor FTP"
+
+msgid "Start FTP"
+msgstr "Iniciar FTP"
+
+msgid "Stop FTP"
+msgstr "Detener FTP"
+
+msgid "IP: {1}"
+msgstr "IP: {1}"
+
+msgid "FTP could not start. Check the network and port."
+msgstr "No se pudo iniciar FTP. Comprueba la red y el puerto."
+
+msgid "Could not save the FTP log."
+msgstr "No se pudo guardar el registro FTP."
+
+msgid "Start FTP?"
+msgstr "¿Iniciar FTP?"
+
+msgid "Anyone with your password can upload files and create folders. FTP sends files and passwords without encryption. Use a trusted network."
+msgstr "Quien tenga tu contraseña podrá subir archivos y crear carpetas. FTP envía archivos y contraseñas sin cifrar. Usa una red de confianza."
+
+msgid "RiftWii could not start the FTP task. Restart RiftWii and try again."
+msgstr "RiftWii no pudo iniciar la tarea FTP. Reinicia RiftWii e inténtalo de nuevo."
+
+msgid "FTP lost its connection. Check the network and start FTP again."
+msgstr "Se perdió la conexión FTP. Revisa la red y vuelve a iniciar FTP."
+
+msgid "Could not save FTP settings."
+msgstr "No se pudieron guardar los ajustes FTP."
+
+msgid "Waiting for the FTP transfer to finish..."
+msgstr "Esperando a que termine la transferencia FTP..."
+
+msgid "Anyone on this network can download shared files without a password. Use a trusted network."
+msgstr "Cualquiera en esta red puede descargar archivos compartidos sin contraseña. Usa una red de confianza."
+
+msgid "FTP is using the USB drive. Wait for it to finish or stop FTP on Home."
+msgstr "FTP está usando la unidad USB. Espera a que termine o detén FTP en Inicio."
+
+msgid "FTP could not open port {1}."
+msgstr "FTP no pudo abrir el puerto {1}."
+
+msgid "FTP cannot start. Check your user name and password."
+msgstr "No se pudo iniciar FTP. Comprueba tu nombre de usuario y contraseña."
+
+msgid "FTP cannot start. SD card and USB access are off."
+msgstr "FTP no puede iniciarse. El acceso a la tarjeta SD y al USB está desactivado."
+
 msgid "Save states"
 msgstr "Estados guardados"
 

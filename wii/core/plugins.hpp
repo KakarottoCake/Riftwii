@@ -40,9 +40,11 @@ const rwp_plugin* Use(const char* name, std::string* message = nullptr);
 // the player (the log already says why).
 int32_t Launch(const char* name, const void* request, uint32_t request_bytes, std::string& message);
 
-// Calls every loaded plugin's shutdown and forgets them, giving the arena
-// back to the heap. `why` is for the log ("the menu closed").
+// Shuts down the arena's plugins and gives it back to the heap. Background
+// services have their own lifetime. `why` is for the log ("the menu closed").
 void ShutdownAll(const char* why);
+// Releases an independently loaded service after its worker has stopped.
+void UnloadService(const char* name);
 
 // The same for plugin `name` alone, if it is loaded. While another one is (a
 // RiftPlay launch takes the pad code's plugin beside its own), the arena

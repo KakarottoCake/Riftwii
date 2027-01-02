@@ -207,15 +207,24 @@ void ReadUsbForSavedList(DriveScanPart& part, const PackageCatalog* card_packs) 
 
 // `card_packs` is null for a look that goes on with one that was left.
 void ReadUsbDrive(DriveScanPart& part, const PackageCatalog* card_packs) {
-    SetStatus("Reading the USB drive... (a big drive takes a moment)");
-#ifdef RIFTWII_TEST_BUILD
-    SlowLibraryForTest();
-#endif
     const bool drive_open = g_request.resume && g_request.usb_open;
-    SetUsbSearchStop(g_request.no_usb_expected ? LeaveUsbSearch : nullptr);
-    part.ok = scan_usb_games(part.catalog, part.error, DeferLibraryListing, drive_open);
-    SetUsbSearchStop(nullptr);
-    part.usb_search_left = usb_search_stopped();
+    if (g_request.refresh == FileRefresh::Card) {
+        // Keep the published USB games. Packs and channels can still have
+        // files on both drives, so finish the rest of the scan as usual.
+        part.keep_usb_catalog = true;
+        part.ok = true;
+    } else {
+        SetStatus("Reading the USB drive... (a big drive takes a moment)");
+#ifdef RIFTWII_TEST_BUILD
+        SlowLibraryForTest();
+#endif
+        UsbScanMode mode = drive_open ? UsbScanMode::KeepOpen : UsbScanMode::Detect;
+        if (g_request.refresh == FileRefresh::CardAndUsb) mode = UsbScanMode::RefreshMounted;
+        SetUsbSearchStop(g_request.no_usb_expected ? LeaveUsbSearch : nullptr);
+        part.ok = scan_usb_games(part.catalog, part.error, DeferLibraryListing, mode, &part.keep_usb_catalog);
+        SetUsbSearchStop(nullptr);
+        part.usb_search_left = !part.keep_usb_catalog && mode == UsbScanMode::Detect && usb_search_stopped();
+    }
     // Gone on with: read before, unless the drive has only been found now.
     part.packs_read = !g_request.resume || (!drive_open && part.ok);
     if (part.packs_read) {
@@ -342,7 +351,11 @@ void StartDriveScan() {
     // finished, before the scan can reset the volumes; Home keeps running.
     NetWaitForBackground();
     g_pending = false;
-    if (g_request.look == DriveLook::Everything && g_request.stoppable)
+    if (g_request.refresh == FileRefresh::Card)
+        logf("Home: refreshing files after FTP and keeping the USB game list.\n");
+    else if (g_request.refresh == FileRefresh::CardAndUsb)
+        logf("Home: refreshing files after FTP on the mounted drives.\n");
+    else if (g_request.look == DriveLook::Everything && g_request.stoppable)
         logf("Home: %s the library against the SD card, then the USB drive, while the menu runs\n",
              g_request.resume ? "going on checking" : "checking");
     else if (g_request.look == DriveLook::Everything)
