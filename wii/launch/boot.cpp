@@ -5860,6 +5860,20 @@ static NetGameSettings netplay_host_settings(const DiscProbe& probe) {
     return out;
 }
 
+// A new file for the freeze watch. One that holds a report the next start
+// still has to read stays as it is. Without a report (at most the 32-byte note
+// that the watch was installed) it is left over from a launch that failed.
+static bool make_watch_file() {
+    const s32 old = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
+    if (old >= 0) {
+        static fstats stats ATTRIBUTE_ALIGN(32) = {};
+        const bool has_report = ISFS_GetFileStats(old, &stats) < 0 || stats.file_length > 32;
+        ISFS_Close(old);
+        if (has_report || ISFS_Delete(RTFAULT_WATCH_PATH) < 0) return false;
+    }
+    return ISFS_CreateFile(RTFAULT_WATCH_PATH, 0, 3, 3, 3) == 0;
+}
+
 // A guest or watcher gives its game the host's language and TV shape,
 // over its own choices, and says when the picture won't fit its TV.
 static void take_netplay_host_settings(const NetGameSettings& host) {
@@ -6257,7 +6271,7 @@ bool boot_game(const DiscProbe& probe, BootOptions options, std::string& error) 
             ISFS_CreateDir("/shared2/riftwii", 0, 3, 3, 3);
             ISFS_CreateFile(WNET_STATS_PATH, 0, 3, 3, 3);
             if (game_records_freezes(g_extras.game_id) && g_extras.crash_logs)
-                g_extras.watch_file_ready = ISFS_CreateFile(RTFAULT_WATCH_PATH, 0, 3, 3, 3) == 0;
+                g_extras.watch_file_ready = make_watch_file();
             NandClose();
         }
         if (wiinet_cfg.role != 1) take_netplay_host_settings(wiinet.host_settings);
