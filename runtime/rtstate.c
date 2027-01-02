@@ -432,6 +432,19 @@ int rtstate_other_done(struct rtstate_pending* p) {
     return 1;
 }
 
+uint32_t rtstate_next_reply(struct rtstate_replies* queue) {
+    const uint32_t reply = queue->count ? queue->blocks[0] : 0;
+    uint32_t i;
+    if (!reply) return 0;
+    --queue->count;
+    for (i = 0; i < queue->count; ++i) queue->blocks[i] = queue->blocks[i + 1];
+    return reply;
+}
+
+int rtstate_own_answer(uint32_t card, uint32_t answer) {
+    return card && (answer == card || answer == card + RTSTATE_NUDGE_OFFSET);
+}
+
 /* IOS answers the wait for the Reset and Power buttons with 0 and leaves
  * the button in the buffer. The other answers are a number of bytes. */
 static uint32_t rtstate_reply_bytes(uint32_t slot, int32_t result, uint32_t room) {
@@ -807,21 +820,9 @@ static struct rtstate_slot* rtstate_slots(volatile uint32_t* state) {
     return (struct rtstate_slot*)(state[111] - 131072u);
 }
 
-/* The SDK has up to 64 pending game blocks. Keep the order IOS used,
- * including any unrecognized answer, until the SDK reads each one. */
-struct rtstate_replies {
-    uint32_t count;
-    uint32_t unknown;
-    uint32_t peak;
-    uint32_t blocks[64];
-};
-
 static struct rtstate_replies* rtstate_queue(volatile uint32_t* state) {
     return (struct rtstate_replies*)(rtstate_slots(state) + 3);
 }
-
-/* The block for rtstate_nudge, in the card request's page. */
-#define RTSTATE_NUDGE_OFFSET 768u
 
 static int rtstate_keep(volatile uint32_t* state, uint32_t answer) {
     struct rtstate_replies* queue = rtstate_queue(state);
@@ -957,9 +958,47 @@ static struct rtstate_remote* rtstate_remote_at(volatile uint32_t* state) {
     return (struct rtstate_remote*)(state[111] - 131072u + 6912u);
 }
 
+struct rtstate_controls {
+    uint32_t stride;
+    uint32_t pending;
+    uint32_t last_buttons;
+    uint32_t started;
+    uint32_t replacing;
+    uint32_t logged;
+    uint32_t sample;  /* last game buffer for checking held buttons in Dolphin */
+    uint32_t nudged;  /* rtstate_nudge's request has no answer yet */
+    struct rtstate_hold hold[8];
+};
+
+static struct rtstate_controls* rtstate_controls_at(volatile uint32_t* state) {
+    return (struct rtstate_controls*)(state[111] - 131072u + 7168u);
+}
+
+/* An answer to a request of ours that was given up on can still come in with
+ * the game's own interrupt. A kept reply goes to the game in its place. Without
+ * one the game gets 0, for which its handler returns without acknowledging
+ * anything, so that is done here. */
+static uint32_t rtstate_late_answer(volatile uint32_t* state, uint32_t answer) {
+    volatile uint32_t* ipc = (volatile uint32_t*)0xCD000000u;
+    const uint32_t card = state[111] & 0x3FFFFFFFu;
+    const uint32_t enabled = ipc[1] & 0x30u;
+    uint32_t reply;
+    if (!rtstate_own_answer(card, answer)) return answer;
+    if (answer != card) rtstate_controls_at(state)->nudged = 0;
+    reply = rtstate_next_reply(rtstate_queue(state));
+    if (!reply) {
+        ipc[1] = enabled | 4u;
+        ipc[12] = 0x40000000u;
+        ipc[1] = enabled | 8u;
+    }
+    return reply;
+}
+
 uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
     struct rtstate_slot* slots = rtstate_slots(state);
     uint32_t i;
+    address = rtstate_late_answer(state, address);
+    if (!address) return 0;
     for (i = 0; i < 3; ++i) {
         struct rtstate_slot* slot = &slots[i];
         uint32_t* header;
@@ -998,22 +1037,6 @@ static uint32_t rtstate_ticks(void) {
     uint32_t ticks;
     __asm__ volatile("mftb %0" : "=r"(ticks));
     return ticks;
-}
-
-struct rtstate_controls {
-    uint32_t stride;
-    uint32_t pending;
-    uint32_t last_buttons;
-    uint32_t started;
-    uint32_t replacing;
-    uint32_t logged;
-    uint32_t sample;  /* last game buffer for checking held buttons in Dolphin */
-    uint32_t nudged;  /* rtstate_nudge's request has no answer yet */
-    struct rtstate_hold hold[8];
-};
-
-static struct rtstate_controls* rtstate_controls_at(volatile uint32_t* state) {
-    return (struct rtstate_controls*)(state[111] - 131072u + 7168u);
 }
 
 void rtstate_pad(volatile uint32_t* state, uint32_t channel, uint8_t* samples,
@@ -1094,8 +1117,7 @@ static void rtstate_bar(volatile uint32_t* state, uint32_t color, int feedback) 
 /* A reply to the game is kept. One to a request of ours that was given up
  * on goes nowhere: the game never sent it. */
 static int rtstate_take(volatile uint32_t* state, uint32_t answer) {
-    const uint32_t card = state[111] & 0x3FFFFFFFu;
-    return answer == card || answer == card + RTSTATE_NUDGE_OFFSET || rtstate_keep(state, answer);
+    return rtstate_own_answer(state[111] & 0x3FFFFFFFu, answer) || rtstate_keep(state, answer);
 }
 
 /* Send the block at `physical` and take its answer. Replies to the game's
@@ -1105,7 +1127,6 @@ static int rtstate_take(volatile uint32_t* state, uint32_t answer) {
 static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int last, int sent) {
     volatile uint32_t* ipc = (volatile uint32_t*)0xCD000000u;
     uint32_t start;
-    uint32_t i;
     if (!sent) {
         state[117] = ipc[1];
         if (state[117] & 3u) return 0;
@@ -1131,9 +1152,7 @@ static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int las
             const uint32_t answer = ipc[2];
             struct rtstate_replies* queue = rtstate_queue(state);
             if (answer == physical && last && queue->count) {
-                state[114] = queue->blocks[0];
-                --queue->count;
-                for (i = 0; i < queue->count; ++i) queue->blocks[i] = queue->blocks[i + 1];
+                state[114] = rtstate_next_reply(queue);
                 break;
             }
             if (answer != physical && !rtstate_take(state, answer)) {

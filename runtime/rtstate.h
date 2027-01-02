@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define RTSTATE_CODE_BYTES 21504u
+#define RTSTATE_CODE_BYTES 22016u
 #define RTSTATE_SHARE_OFFSET 158720u
 #define RTSTATE_RUNS_OFFSET (RTSTATE_SHARE_OFFSET - 32u)
 struct rtstate_share {
@@ -221,6 +221,25 @@ int rtstate_submit(struct rtstate_pending* p, uint32_t command, uint32_t number,
                    const struct rtstate_request* request, int bluetooth_input);
 /* Match completions by their submitted address before retiring a request. */
 int rtstate_other_done(struct rtstate_pending* p);
+
+/* The SDK has up to 64 pending game blocks. Keep the order IOS used,
+ * including any unrecognized answer, until the SDK reads each one. */
+struct rtstate_replies {
+    uint32_t count;
+    uint32_t unknown;
+    uint32_t peak;
+    uint32_t blocks[64];
+};
+
+/* The block for rtstate_nudge, in the card request's page. */
+#define RTSTATE_NUDGE_OFFSET 768u
+
+/* Take the oldest kept reply to the game, or 0. */
+uint32_t rtstate_next_reply(struct rtstate_replies* queue);
+
+/* Does this answer belong to a request of ours? `card` is the card request's
+ * physical address. */
+int rtstate_own_answer(uint32_t card, uint32_t answer);
 int rtstate_hold_reply(struct rtstate_pending* p, uint32_t slot, int32_t result, const uint8_t* data);
 int rtstate_pairs(const struct rtstate_pending* p, const struct rtstate_request* saved);
 int rtstate_retarget(struct rtstate_pending* p, const struct rtstate_request* saved);

@@ -176,6 +176,16 @@ void replies() {
     CHECK(rtstate_deliver(&button, header, pressed, 32) && header[1] == 0 && pressed[1] == 2);
     CHECK(rtstate_submit(&button, 6, 0x1000, &wait, 0) == 0);
     CHECK(rtstate_hold_reply(&button, 0, -4, nullptr) && rtstate_deliver(&button, header, nullptr, 0));
+
+    // A late answer to a card request is never one for the game.
+    CHECK(rtstate_own_answer(0x10001000, 0x10001000));
+    CHECK(rtstate_own_answer(0x10001000, 0x10001000 + RTSTATE_NUDGE_OFFSET));
+    CHECK(!rtstate_own_answer(0x10001000, 0x10001040));
+    CHECK(!rtstate_own_answer(0, 0) && !rtstate_own_answer(0, RTSTATE_NUDGE_OFFSET));
+    rtstate_replies kept{2, 0, 2, {0x1000, 0x2000}};
+    CHECK(rtstate_next_reply(&kept) == 0x1000 && kept.count == 1);
+    CHECK(rtstate_next_reply(&kept) == 0x2000 && kept.count == 0);
+    CHECK(rtstate_next_reply(&kept) == 0);
 }
 
 void files() {

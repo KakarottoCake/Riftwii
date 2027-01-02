@@ -2065,7 +2065,9 @@ void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras
     }
     const auto base = align_up(out.arena2_lo(ctx.arena2_lo));
     const auto end = base + kProbeBytes + align_up(riftwii_state_bin_size) + RTSTATE_WORK_BYTES;
-    if (base < 0x90000000u || base >= 0x94000000u || end > read32(0x80003128) ||
+    // The code goes in while RiftWii still runs, so it stays below RiftWii's
+    // own memory, also after a pack's large files at the bottom of MEM2.
+    if (base < 0x90000000u || base >= 0x94000000u || end > mem::kMem2Floor || end > read32(0x80003128) ||
         end > out.arena2_hi(read32(0x80003128))) {
         logf("Wii states: no room at the bottom of MEM2 (%08x).\n", base);
         return;
@@ -4464,6 +4466,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         }
     }
     const auto state_start = state_requested ? gettime() : 0;
+    // The disc's title data holds the hash of its content. A disc in the
+    // drive has no file with a size and a date.
+    if (state_requested) state_card.fingerprint.list(probe.tmd_bytes);
     if (state_requested && !state_launch(options, pieces, rvz, card)) {
         logf("Wii states: the game files could not be checked.\n");
         state_requested = false;
@@ -4747,10 +4752,11 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         choice.riftplay = wiinet.active;
         choice.code_build = code_build || extras_context.code_mods_on;
         choice.cheats = !g_extras.cheat_gct.empty();
-        choice.virtual_sd = vsd.active || g_vsd.enabled;
-        // With no resident runtime nobody passes the game's own card
-        // commands on, and it can't open a card that is held open.
-        choice.game_card = !options.install_resident && game_has_sd_driver(dol);
+        choice.virtual_sd = g_vsd.enabled;
+        // A game that reads the card itself: its commands would meet the
+        // state's. With no resident runtime nobody even passes them on, and
+        // the game can't open a card that is held open.
+        choice.game_card = vsd.active || (!options.install_resident && game_has_sd_driver(dol));
         choice.card_busy = pad_reset || sd_held_by_d2x_fat() ||
                            (options.install_resident ? !state_card.sector || card.fd < 0 || resident.new_arena2_hi != 0
                                                      : card.fd >= 0);

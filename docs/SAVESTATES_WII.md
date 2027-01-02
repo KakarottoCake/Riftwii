@@ -23,8 +23,8 @@ says so.
 For a pack or a redirected save, RiftWii prepares the state file before
 handing the card to the resident file server. Both then use the same open
 card. A virtual SD card, a separate controller Reset handler and d2x's
-own SD file system still rule out states. So does a game with the SDK's SD
-card driver, unless the resident file server runs and passes its commands on. An SD game uses d2x's sector and count
+own SD file system still rule out states. So does a game that reads the SD
+card itself through the SDK's card driver. An SD game uses d2x's sector and count
 vectors even without a resident. A USB game uses the SD slot for states.
 
 Each of the 1,248 blocks holds 64 KiB before packing. The runtime checks
@@ -70,7 +70,9 @@ for the rest. An unknown reply prevents a restore before the first write.
 The three live requests keep their private storage across the load. Their
 game addresses come from the saved table. A timed-out card request disables
 further transfers for that launch so its buffers are never reused by a
-second request.
+second request. If its answer still comes later, with the game's own
+interrupt, a kept reply goes to the game in its place. Without one the
+game gets nothing and the interrupt is acknowledged for it.
 
 The first sector is written last and read back. The register record
 uses sectors 1 and 2. Each packed block covers 64 KiB of the 24 MiB
@@ -539,7 +541,7 @@ packet. It holds the header or registers only between block transfers.
 The experiment uses the debugger area at `0x80002000`. RiftWii already uses
 parts of that space for jumps. Place the new code beside the existing
 in-game code, subject to the same build limits and executable memory checks.
-The current build check allows 21,504 bytes of state code. Five 16-byte
+The current build check allows 22,016 bytes of state code. Five 16-byte
 jumps must fit unused slots in the existing area. Reserve data at the low end of
 the game's second memory arena after the other hooks, raising the arena
 start before the game runs. Refuse unsupported layouts. Keep this reservation
