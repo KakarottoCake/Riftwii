@@ -829,18 +829,19 @@ void ImportNetplayWaits() {
     NandClose();
 }
 
-static void import_freeze_watch() {
-    if (NandOpen() < 0) return;
+// Gives back what it saved, for a crash record that follows.
+static std::string import_freeze_watch() {
+    if (NandOpen() < 0) return {};
     const s32 fd = ISFS_Open(RTFAULT_WATCH_PATH, ISFS_OPEN_READ);
     if (fd < 0) {
         NandClose();
-        return;
+        return {};
     }
     alignas(32) static rtfault_snapshot snapshot;
     const s32 got = ISFS_Read(fd, &snapshot, sizeof(snapshot));
     ISFS_Close(fd);
     NandClose();
-    std::string text, error;
+    std::string text, saved, error;
     if (got == 0) {
         logf("RiftPlay: the last game left no confirmation that the freeze watch was installed.\n");
     } else if (got == 32 && snapshot.record.magic == RTFAULT_WATCH_MARK) {
@@ -849,18 +850,20 @@ static void import_freeze_watch() {
     } else if (got == static_cast<s32>(sizeof(snapshot)) && snapshot.record.exception == RTFAULT_FREEZE &&
                describe_game_fault(reinterpret_cast<const u8*>(&snapshot), sizeof(snapshot), text, error)) {
         logf("RiftPlay: the last game's freeze watch was installed and saved a snapshot.\n");
-        if (!save_game_crash(text, "the freeze watch")) return;
+        if (!save_game_crash(text, "the freeze watch")) return {};
+        saved = text;
     } else {
         logf("RiftPlay: the freeze watch left an unreadable record (read %d).\n", static_cast<int>(got));
-        if (got < 0) return;
+        if (got < 0) return {};
     }
-    if (NandOpen() < 0) return;
+    if (NandOpen() < 0) return saved;
     ISFS_Delete(RTFAULT_WATCH_PATH);
     NandClose();
+    return saved;
 }
 
 void ImportGameCrash() {
-    import_freeze_watch();
+    const std::string frozen = import_freeze_watch();
     if (import_gc_crash()) return;
     if (NandOpen() < 0) return;
     static u8 record[512] ATTRIBUTE_ALIGN(32);
@@ -876,7 +879,7 @@ void ImportGameCrash() {
     std::string text, error;
     if (got < 0 || !describe_game_fault(record, static_cast<std::size_t>(got), text, error)) {
         logf("Game crash: %s: %s; deleted\n", kGameCrashRecord, got < 0 ? "unreadable" : error.c_str());
-    } else if (!save_game_crash(text, nullptr)) {
+    } else if (!save_game_crash(frozen.empty() ? text : frozen + "\nAfter that the game crashed:\n\n" + text, nullptr)) {
         // The only copy: a tester's freeze may take a long evening to get.
         logf("Game crash: the record stays in the Wii's memory for the next start\n");
         return;
