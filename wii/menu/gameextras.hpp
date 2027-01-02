@@ -77,17 +77,15 @@ void RecordPlay(const std::string& game_id, bool gamecube = false);
 // that fails to start still counts. Nothing when no play was counted
 // (Settings > Play history off, or no RecordPlay in this run).
 void TakeBackPlay();
-// For a launch that never comes back to TakeBackPlay: out of memory or a
-// crash restarts RiftWii from its handler, which must not touch the card.
-// KeepPlayUndo, right before the launch of a disc, SD or USB game, notes what
-// TakeBackPlay would put back (sd:/riftwii/play_undo.txt). TakeBackLastPlay,
-// at the next start (the menu's or another loader's, whose arguments a restart
-// keeps), puts it back when that launch failed, and the note goes once that is
-// saved. DropOldPlayUndo, at every start as soon as the card is there, takes
-// away the note of a launch whose game ran: a later crash must not find it.
+// For a launch that never comes back to TakeBackPlay (out of memory or a crash
+// restarts RiftWii from its handler, which must not touch the card), or whose
+// failure could not be saved. KeepPlayUndo, before the launch of a disc, SD or
+// USB game, notes what TakeBackPlay would put back (sd:/riftwii/play_undo.txt).
+// SettleLastPlay, at every start once the card and the log are there, puts it back
+// when that launch failed (PlayUnsettled, wii/core/restart.hpp) and takes the
+// note away; the note of a game that ran goes too.
 void KeepPlayUndo();
-void DropOldPlayUndo();
-void TakeBackLastPlay();
+void SettleLastPlay();
 // The tile launched (the game ID, or a profile's key), kept in
 // sd:/riftwii/last_tile.txt even with the history off: a problem report
 // then shows the choices that ran (riftwii/profiles.hpp's launched_choices_key).

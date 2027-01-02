@@ -39,6 +39,9 @@ constexpr const char* kHistoryPath = "sd:/riftwii/history.txt";
 constexpr const char* kPlayUndoPath = "sd:/riftwii/play_undo.txt";
 // Its last line for a game that had no record (history.txt can hold one of 0 starts).
 constexpr const char* kPlayUndoNew = "# no record before\n";
+// Added once the launch is known to have failed and the history could not be
+// saved: an ordinary start then tries again too.
+constexpr const char* kPlayUndoFailed = "# failed\n";
 alignas(32) constexpr char kPlayLogName[] = "/title/00000001/00000002/data/play_rec.dat";
 PlayHistory g_history;
 PlayTotals g_totals;
@@ -46,6 +49,7 @@ bool g_totals_loaded = false;
 bool g_totals_blocked = false;  // there, but not read: never written over
 bool g_totals_from_backup = false;  // read from the .bak: kept until a new file is in
 bool g_history_loaded = false;
+bool g_history_from_backup = false;  // as g_totals_from_backup
 
 struct SavedOrder {
     const char* path;
@@ -130,7 +134,9 @@ const PlayHistory& History() {
     if (!g_history_loaded) {
         g_history_loaded = true;
         std::string text;
-        if (ReadTextFile(kHistoryPath, text)) g_history.parse(text);
+        if (!ReadTextFile(kHistoryPath, text))
+            g_history_from_backup = ReadTextFile(std::string(kHistoryPath) + ".bak", text);
+        g_history.parse(text);
     }
     return g_history;
 }
@@ -177,12 +183,14 @@ std::string g_counted_game;
 bool g_counted_had_record = false;
 PlayRecord g_counted_before;
 
-// False when the card could not be written: not mounted after a failed
-// launch, full or locked.
+// Saved whole or not at all, as WriteTotals. False when the card could not be
+// written: not mounted after a failed launch, full or locked.
 bool WriteHistory() {
     mkdir("sd:/riftwii", 0777);
     const std::string text = g_history.serialize();
-    return WriteWholeFile(kHistoryPath, text.data(), text.size());
+    if (!ReplaceKeepingReadableBackup(kHistoryPath, text.data(), text.size(), g_history_from_backup)) return false;
+    g_history_from_backup = false;
+    return true;
 }
 }  // namespace
 
@@ -203,6 +211,7 @@ void RecordPlay(const std::string& game_id, bool gamecube) {
 
 void KeepPlayUndo() {
     if (g_counted_game.empty()) return;
+    SetPlayUnsettled(true);
     // The game's line as in history.txt, as it was.
     PlayHistory before;
     before.restore(g_counted_game, &g_counted_before);
@@ -212,28 +221,18 @@ void KeepPlayUndo() {
     if (!WriteWholeFile(kPlayUndoPath, text.data(), text.size())) std::remove(kPlayUndoPath);
 }
 
-namespace {
-bool RestartedByFailedLaunch() {
-    const RestartKind kind = CurrentRestartNote().kind;
-    return kind == RestartKind::LaunchFailed || kind == RestartKind::Crashed;
-}
-}  // namespace
-
-void DropOldPlayUndo() {
-    if (!RestartedByFailedLaunch()) std::remove(kPlayUndoPath);
-}
-
-void TakeBackLastPlay() {
+void SettleLastPlay() {
     std::string text;
-    if (!RestartedByFailedLaunch() || !ReadTextFile(kPlayUndoPath, text, 512)) return;
+    if (!ReadTextFile(kPlayUndoPath, text, 512)) return;  // none, or no card yet: the next start looks again
     PlayHistory undo;
-    undo.parse(text);
+    if (PlayUnsettled() || text.find(kPlayUndoFailed) != std::string::npos) undo.parse(text);
     const std::vector<std::string> games = undo.recent(1);
     const PlayRecord before = games.empty() ? PlayRecord{} : *undo.find(games[0]);
-    const PlayRecord* now = games.empty() || Settings().play_history == "off" ? nullptr : History().find(games[0]);
+    const PlayRecord* now = games.empty() ? nullptr : History().find(games[0]);
     // Only the one start the note was written for.
     if (now == nullptr || now->count != before.count + 1) {
         std::remove(kPlayUndoPath);
+        SetPlayUnsettled(false);
         return;
     }
     g_counted_game = games[0];
@@ -246,8 +245,13 @@ void TakeBackPlay() {
     if (g_counted_game.empty()) return;
     g_history.restore(g_counted_game, g_counted_had_record ? &g_counted_before : nullptr);
     if (!WriteHistory()) {
-        // The count is still on the card. Going back to RiftWii from here tries
-        // again (KeepPlayUndo's note); a card that can't be written can't be marked for later.
+        // The count is still on the card, so the next start tries again. Added
+        // to the note, never written over it: a full card may have room for a
+        // line, and one that takes nothing leaves the note as it was.
+        if (FILE* f = std::fopen(kPlayUndoPath, "ab")) {
+            std::fputs(kPlayUndoFailed, f);
+            std::fclose(f);
+        }
         logf("Play history: the launch failed, but %s could not be written, so this start of %s may still count as a play\n",
              kHistoryPath, g_counted_game.c_str());
         return;
@@ -255,6 +259,7 @@ void TakeBackPlay() {
     logf("Play history: the launch failed, so this start of %s is not counted as a play\n", g_counted_game.c_str());
     g_counted_game.clear();
     std::remove(kPlayUndoPath);
+    SetPlayUnsettled(false);
 }
 
 void RememberLaunchedTile(const std::string& key) {

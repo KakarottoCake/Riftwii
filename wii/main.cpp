@@ -644,7 +644,6 @@ int main() {
     // d2x NAND emulation hides it later (channel.cpp, ChannelTitle).
     riftwii::wii::ChannelTitle();
     bool sd_mounted = MountStartupSd();
-    if (sd_mounted) riftwii::wii::DropOldPlayUndo();
     AdoptCtgprReturnPath(sd_mounted);
     riftwii::wii::startup::Mark(Step::TestLimits);
     riftwii::wii::mem::TestBallast();  // test builds only
@@ -743,6 +742,8 @@ int main() {
             riftwii::wii::StartMenuIos(true);
         }
     }
+    // A launch that ran out of memory or crashed was no play either.
+    if (sd_mounted) riftwii::wii::SettleLastPlay();
     if (sd_mounted) riftwii::wii::ChannelInstallerUpdateState();
     if (sd_mounted) riftwii::wii::NoteUpdatePacks();
     const bool selected_wii_font = riftwii::wii::Settings().menu_font == "wii";
@@ -823,8 +824,6 @@ int main() {
     riftwii::wii::InitializeFrontend(state);
     riftwii::wii::SetMenuLanguage(riftwii::wii::MenuLanguage());
     timed("settings and language");
-    // A launch that ran out of memory or crashed was no play either.
-    if (sd_mounted) riftwii::wii::TakeBackLastPlay();
     // Play time (#642): the log the game left in the NAND, once.
     if (sd_mounted) riftwii::wii::CollectPlayTime();
 
@@ -956,6 +955,7 @@ int main() {
     // (once; the same launch worked when tried again): checked at the steps
     // between too (the cIOS search checks after itself), to name the one.
     riftwii::wii::mem::CheckHeap("console phase");
+    if (action == MENU_LAUNCH || action == MENU_BOOT) riftwii::wii::KeepPlayUndo();
     std::string error;
     if (!heap_whole && game_launch) {
         // Damaged while the menu ran: a launch would only fail later, at
@@ -1000,7 +1000,6 @@ int main() {
         const auto confirm_file_device = [&](riftwii::wii::FileDeviceOffReason reason) {
             return ask_during_launch([&] { return ConfirmLaunchFileDeviceOff(state, reason); });
         };
-        riftwii::wii::KeepPlayUndo();
         const bool booted = !error.empty() ? false : riftwii::wii::mem::GuardLaunchMemory(error, [&] {
             // The CTGP-R pack (its channel app, or the native launch) goes through
             // RunLaunch, not the packs compiled in the menu.
@@ -1029,7 +1028,6 @@ int main() {
         riftwii::wii::logf("Controllers: %s\n", controllers.c_str());
         riftwii::wii::LogDeclinedUpdate();
         if (riftwii::wii::GuiScriptFailLaunch()) error = "a test failure the guiscript asked for";
-        riftwii::wii::KeepPlayUndo();
         if (!error.empty() || !riftwii::wii::mem::GuardLaunchMemory(error, [&] { return riftwii::wii::RunBoot(true, error, source); })) {
             LaunchFailed(error);
         }

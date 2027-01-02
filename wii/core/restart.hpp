@@ -53,6 +53,13 @@ struct RestartNote {
 RestartNote TakeRestartNote();
 const RestartNote& CurrentRestartNote();
 
+// Set once a game's launch has been counted as a play (gameextras.hpp,
+// KeepPlayUndo). A game that starts never comes back to this run, so any
+// restart with it set means the launch failed. Every restart passes it on, the
+// no-SD screen's "Try again" included, until SettleLastPlay has had the card.
+void SetPlayUnsettled(bool on);
+bool PlayUnsettled();
+
 // Whether the snapshot is in place (a restart is possible).
 bool CanRestart();
 

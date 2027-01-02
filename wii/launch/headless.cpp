@@ -401,7 +401,6 @@ bool launch(const std::vector<std::string>& args, HeadlessSource request_source,
             reset_nand = note.emu_nand;
         }
     }
-    TakeBackLastPlay();  // before this launch is counted
     CollectPlayTime();
     if (h.reset) {
         PlayTimeLaunch(reset_key);
@@ -481,6 +480,7 @@ void RunHeadless(const std::vector<std::string>& args, HeadlessSource source) {
     for (const std::string& a : args) line += " " + a;
     logf("RiftWii %s: headless launch:%s\n", RIFTWII_VERSION, line.c_str());
     logf("Running IOS%d rev %d\n", IOS_GetVersion(), IOS_GetRevision());
+    SettleLastPlay();  // the launch before this one, whether or not this one can start
     std::string error;
     if (!launch(args, source, error)) {
         logf("FAILED: %s\n", error.c_str());
