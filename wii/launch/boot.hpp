@@ -155,6 +155,8 @@ struct BootOptions {
     // the runtime copies the title's NAND save into it before the game's
     // first request. Any other existing folder is used as it is.
     bool savegame_clone = false;
+    // The packs' files as CompiledMod::state_files, for the save states.
+    std::uint32_t state_files = 0;
     // And when the folder exists but holds no save (only for the shared
     // emulated NAND, whose other loader makes the game's folder up front).
     bool savegame_clone_empty = false;
@@ -300,9 +302,9 @@ struct LaunchExtras {
     std::vector<std::string> restart_args;
 };
 void SetLaunchExtras(LaunchExtras extras);
-void RecordStateFile(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t first);
-// The game's disc image. A later call replaces an earlier, failed try.
-void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified);
+// The game's disc image, with a sum of what identifies its contents (0: none).
+// A later call replaces an earlier, failed try.
+void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t content);
 void RecordStateGroups(const std::vector<std::uint8_t>& groups);
 // What SetLaunchExtras set, for a launch that does not go through
 // boot_game (a GameCube game's: wii/launch/gcplugin.cpp hands its cheats to

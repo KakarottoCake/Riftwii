@@ -163,6 +163,19 @@ void replies() {
     CHECK(header[1] == 3 && header[3] == 123 && out[2] == 3);
     CHECK(rtstate_deliver(&p, header, nullptr, 0) && header[1] == 0xFFFFFFFC);
     CHECK(!rtstate_deliver(&p, header, out, 3));
+
+    // The Reset button: IOS answers 0, and the button is in the buffer.
+    rtstate_pending button{};
+    const rtstate_request wait{1, 0x1000, 0x1800, 32};
+    CHECK(rtstate_submit(&button, 6, 0x1000, &wait, 0) == 0);
+    std::uint8_t event[32]{0, 2, 0, 0};
+    CHECK(!rtstate_hold_reply(&button, 0, 0, nullptr));
+    CHECK(rtstate_hold_reply(&button, 0, 0, event));
+    std::uint8_t pressed[32]{};
+    CHECK(!rtstate_deliver(&button, header, pressed, 31));
+    CHECK(rtstate_deliver(&button, header, pressed, 32) && header[1] == 0 && pressed[1] == 2);
+    CHECK(rtstate_submit(&button, 6, 0x1000, &wait, 0) == 0);
+    CHECK(rtstate_hold_reply(&button, 0, -4, nullptr) && rtstate_deliver(&button, header, nullptr, 0));
 }
 
 void files() {
@@ -395,6 +408,17 @@ void remote_sessions() {
         live.links[0] = {};
         CHECK(rtstate_remote_check(&live, &group, false, true, false) == RTSTATE_REMOTE_CHANGED);
     } while (std::next_permutation(order, order + 4));
+    // A friend's Remote goes: a save right then would match nothing, and the
+    // players left are counted again. An older state is refused.
+    live = group;
+    const std::uint8_t gone[] = {5, 4, 0, 3, 1, 0x13};  // player 4's connection, 0x103
+    rtstate_remote_reply(&live, 2, gone, sizeof(gone));
+    CHECK(!live.players && !live.types[0] && !live.types[3]);
+    CHECK(rtstate_remote_check(&live, &live, false, true, true) == RTSTATE_REMOTE_CHANGED);
+    live.players = 7;
+    for (unsigned i = 0; i < 3; ++i) live.types[i] = group.types[i];
+    CHECK(rtstate_remote_check(&live, &live, false, true, true) == RTSTATE_FINISHED);
+    CHECK(rtstate_remote_check(&live, &group, false, true, true) == RTSTATE_REMOTE_CHANGED);
     live = group;
     input[0] = 4;
     rtstate_remote_reply(&live, 1, input, sizeof(input));
@@ -649,6 +673,11 @@ void shared_card() {
     static rt_rvz_state rvz{};
     ctx.magic = RT_CONTEXT_MAGIC;
     CHECK(rtstate_at_rest(&ctx, &st, &rvz));
+    ctx.retry[0] = RT_READ_RETRIES;  // a read that failed for good left its count
+    CHECK(rtstate_at_rest(&ctx, &st, &rvz));
+    ctx.pending[0].in_use = 1;
+    CHECK(!rtstate_at_rest(&ctx, &st, &rvz));
+    ctx.pending[0].in_use = 0;
     for (auto* owner : {&ctx.pending[RT_MAX_PENDING - 1].in_use, &ctx.restart.asked,
                         &st.fs.busy, &st.dead, &st.fs.volume.mutation_uncertain, &st.queue_count,
                         &st.pend.in_use, &st.snoop[RT_FS_SNOOPS - 1].in_use, &st.job.tag.in_use,

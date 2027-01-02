@@ -54,6 +54,7 @@
 #include "riftwii/bnr.hpp"
 #include "riftwii/d2xversion.hpp"
 #include "riftwii/wiicrypt.hpp"
+#include "riftwii/wiistate.hpp"
 #include "otpkey.hpp"
 #include "memlimits.hpp"
 #include "menumusic.hpp"
@@ -1067,7 +1068,7 @@ bool open_rvz_reads(const ImageVolume* volume, const std::string& path, std::str
         error = "cannot find " + path + (error.empty() ? "" : ": " + error);
         return false;
     }
-    RecordStateImage(path, file.entry.size, file.entry.modified);
+    RecordStateImage(path, file.entry.size, file.entry.modified, 0);  // its sectors are sampled at the launch
     g_rvz_volume_file = file;
     g_rvz_on_usb = usb;
     g_rvz_file = std::make_shared<VolumeFileSource>(*volume, file);
@@ -4052,7 +4053,14 @@ bool activate_image_game(const ImageGame& game, const D2xFragmentList& rvz_map, 
     if (!di::configure_frag(device,storage,static_cast<std::uint32_t>(bytes.size()),error)) { error = "d2x F9 fragment setup failed: " + error; return post_reload_failure(log_path, error); }
     logf("%s: d2x accepted the disc map after %u ms.\n", device_name(game.device),
          static_cast<unsigned>(ticks_to_millisecs(gettime() - fragment_setup_started)));
-    if (!rvz) RecordStateImage(game.path, game.image_bytes, game.image_dates);
+    if (!rvz) {
+        // The TMD holds the hash of everything in the partition. A slot of
+        // a WBFS drive has no size or date of its own.
+        WiiStateFingerprint content;
+        content.list(game.tmd);
+        if (game.wbfs_slot >= 0) content.list(game.fragments.entries);
+        RecordStateImage(game.path, game.image_bytes, game.image_dates, content.sum);
+    }
     // Existing physical probes reset the drive. Disable reset after F9 so
     // the following virtual probe cannot clear d2x's emulation state.
     logf("%s: d2x F6 reset-disable\n", device_name(game.device));

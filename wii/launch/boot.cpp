@@ -2031,6 +2031,18 @@ bool scan_extras_mem2_code(const DolHeader& dol, Mem2CodeScan& scan) {
 // follows a veneer which has already put that entry's address in r12.
 constexpr std::uint32_t kProbeBytes = 480;
 
+// The SDK's SD card driver opens the slot by this name.
+bool game_has_sd_driver(const DolHeader& dol) {
+    static const char kSlot[] = "/dev/sdio/slot0";
+    for (std::size_t i = 0; i < kDolSections; ++i) {
+        const DolSection& s = dol.sections[i];
+        if (!s.used() || s.size < sizeof kSlot) continue;
+        const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
+        if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
+    }
+    return false;
+}
+
 void plan_state_probe(const DolHeader& dol, const ExtrasContext& ctx, GameExtras& out, const StateHooks& hooks) {
     if (out.pad.veneer == kPadVeneers || !g_extras.cheat_gct.empty()) {
         logf("Wii states: the low jump area is in use.\n");
@@ -2155,6 +2167,8 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
     if (!make_directories(path)) return 0;
     std::vector<std::uint8_t> zero;
     if (!try_resize(zero, 32768)) return 0;
+    std::uint32_t owner[4]{RTSTATE_MAGIC};
+    std::memcpy(owner + 1, g_extras.game_id.data(), 6);
     struct stat info;
     existing = stat(path.c_str(), &info) == 0;
     if (existing) {
@@ -2164,11 +2178,15 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
         std::uint32_t header[4]{};
         const bool read = std::fread(header, sizeof(header), 1, prior) == 1;
         // Blank until a save is complete: a new file, or one whose last save
-        // was cut short. It may hold this runtime's notes by then.
+        // was cut short. Then its owner sector tells whose it is.
         existing = read && header[0] != 0;
-        const bool other = existing && (header[0] != RTSTATE_MAGIC ||
-                                        std::memcmp(header + 2, g_extras.game_id.data(), 6) != 0);
-        if (!read || other) {
+        bool ours = existing && header[0] == RTSTATE_MAGIC && std::memcmp(header + 2, g_extras.game_id.data(), 6) == 0;
+        if (read && !existing) {
+            std::uint32_t found[4]{};
+            ours = std::fseek(prior, RTSTATE_OWNER_SECTOR * 512, SEEK_SET) == 0 &&
+                   std::fread(found, sizeof(found), 1, prior) == 1 && std::memcmp(found, owner, sizeof(owner)) == 0;
+        }
+        if (!ours) {
             std::fclose(prior);
             return 0;
         }
@@ -2194,7 +2212,9 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
         if (!file) return 0;
         std::uint32_t left = RTSTATE_FILE_BYTES;
         while (left && std::fwrite(zero.data(), 1, zero.size(), file) == zero.size()) left -= zero.size();
-        if (std::fclose(file) != 0 || left || std::rename(unfinished.c_str(), path.c_str()) != 0) {
+        const bool marked = std::fseek(file, RTSTATE_OWNER_SECTOR * 512, SEEK_SET) == 0 &&
+                            std::fwrite(owner, sizeof(owner), 1, file) == 1;
+        if (std::fclose(file) != 0 || left || !marked || std::rename(unfinished.c_str(), path.c_str()) != 0) {
             std::remove(unfinished.c_str());
             return 0;
         }
@@ -2220,6 +2240,33 @@ std::uint32_t state_file_sector(bool& existing, std::uint32_t& oversized, rtstat
     return sectors < RTSTATE_FILE_BYTES / 512u ? 0 : runs.front().sector;
 }
 
+void hash_pad_layout(WiiStateFingerprint& hash) {
+    const GcLayout& layout = g_extras.gc_layout;
+    hash.field(layout.present);
+    hash.field(layout.buttons);
+    hash.field(layout.stick);
+    hash.field(layout.shake_burst);
+    hash.field(layout.shake_hz);
+    hash.field(layout.shake_tenths);
+    hash.field(g_extras.gc_layout_swap);
+    for (const GcLaunchContext& context : g_extras.gc_layout_contexts) {
+        hash.field(context.when);
+        hash.field(context.pointer);
+        hash.field(context.bytes);
+        hash.field(context.address);
+        hash.field(context.offset);
+        hash.field(context.value);
+        hash.field(context.table.buttons);
+        hash.field(context.table.sticks_swapped);
+    }
+    for (const GcGesture& gesture : g_extras.gc_layout_gestures) {
+        hash.field(gesture.device);
+        hash.field(gesture.loop);
+        hash.field(gesture.rate);
+        hash.list(gesture.samples);
+    }
+}
+
 // The table alone misses replacements made in place. Read through the
 // same selected handle that the resident will use, before handing it over.
 bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const RvzResidentOptions& rvz,
@@ -2231,7 +2278,22 @@ bool state_launch(const BootOptions& options, const PayloadPieces& pieces, const
     hash.list(std::string(RIFTWII_BUILD_STAMP));
     hash.field(g_extras.language);
     hash.field(g_extras.aspect);
+    hash.field(g_extras.video.width);
+    hash.field(g_extras.video.deflicker);
+    hash.field(g_extras.video.remove_borders);
+    hash.field(g_extras.video.remove_top_bottom);
+    hash.field(g_extras.video.mode);
     hash.field(g_extras.region_video);
+    hash.field(g_extras.region_strings);
+    hash.field(g_extras.gc_standin);
+    hash.field(g_extras.gc_standin_nunchuk);
+    hash.field(g_extras.gc_standin_sideways);
+    hash.field(g_extras.gc_standin_pointing);
+    hash.field(g_extras.gc_standin_gamecube);
+    hash.field(g_extras.gc_usb_classic);
+    hash.field(g_extras.pad_calibration);
+    hash_pad_layout(hash);
+    hash.field(options.state_files);
     hash.field(g_extras.rumble_off);
     hash.field(g_extras.speaker_off);
     hash.field(g_extras.screenshots);
@@ -4516,24 +4578,14 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         // blob's 9 KB at the MEM1 arena's top is better left to the game
         // (Mario Kart Wii with a pack whose loader puts code just below the
         // runtime stopped with 2610-346). Brawl and City Folk have it.
-        const auto has_sd_driver = [&]() {
-            static const char kSlot[] = "/dev/sdio/slot0";
-            for (std::size_t i = 0; i < kDolSections; ++i) {
-                const DolSection& s = dol.sections[i];
-                if (!s.used() || s.size < sizeof kSlot) continue;
-                const std::uint8_t* p = reinterpret_cast<const std::uint8_t*>(s.address);
-                if (std::search(p, p + s.size, kSlot, kSlot + sizeof kSlot - 1) != p + s.size) return true;
-            }
-            return false;
-        };
-        game_uses_sd = has_sd_driver();
+        game_uses_sd = game_has_sd_driver(dol);
         if (gx_protected) {
             why = "the game checks its own code (MetaFortress)";
         } else if (whole_mem1_why != nullptr) {
             why = whole_mem1_why;
         } else if (debug_off("sdshare")) {
             why = "debug_off";
-        } else if (!has_sd_driver()) {
+        } else if (!game_has_sd_driver(dol)) {
             why = "the game has no SD card driver";
         } else if (!card_span()) {
             // why says what the card's first sector lacked.
@@ -4696,6 +4748,9 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
         choice.code_build = code_build || extras_context.code_mods_on;
         choice.cheats = !g_extras.cheat_gct.empty();
         choice.virtual_sd = vsd.active || g_vsd.enabled;
+        // With no resident runtime nobody passes the game's own card
+        // commands on, and it can't open a card that is held open.
+        choice.game_card = !options.install_resident && game_has_sd_driver(dol);
         choice.card_busy = pad_reset || sd_held_by_d2x_fat() ||
                            (options.install_resident ? !state_card.sector || card.fd < 0 || resident.new_arena2_hi != 0
                                                      : card.fd >= 0);
@@ -5904,22 +5959,11 @@ bool prepare_dlc(const BootOptions& options, DlcOptions& out, std::string& error
          static_cast<unsigned>(out.titles.size()), static_cast<unsigned>(out.tmd_bytes.size()), base.c_str());
     return true;
 }
-// Record metadata at the original lookup. Reopening thousands of files
-// here would make checking a pack as expensive as compiling it again.
-void RecordStateFile(const std::string& path, std::uint64_t size, std::uint64_t modified, std::uint32_t first) {
-    if (!state_requested) return;
-    const auto start = gettime();
-    auto& hash = state_card.fingerprint;
-    hash.list(path);
-    hash.field(size);
-    hash.field(modified);
-    hash.field(first);
-    state_card.ticks += gettime() - start;
-}
-
-void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified) {
+void RecordStateImage(const std::string& path, std::uint64_t size, std::uint64_t modified,
+                      std::uint32_t content) {
     auto& image = state_card.image;
     image = {};
+    image.field(content);
     image.list(path);
     image.field(size);
     image.field(modified);

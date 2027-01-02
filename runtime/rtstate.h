@@ -32,6 +32,7 @@ struct rtstate_share {
 #define RTSTATE_EXIT_OFFSET 163840u
 #define RTSTATE_LOG_OFFSET 159744u
 #define RTSTATE_LOG_SECTOR 5u
+#define RTSTATE_OWNER_SECTOR 7u  /* the magic and the game's ID, from when the file was made */
 #define RTSTATE_CIPHER_OFFSET 7680u  /* in the cleared 8 KiB area, after the slots, queue and controls */
 
 struct rtstate_record {

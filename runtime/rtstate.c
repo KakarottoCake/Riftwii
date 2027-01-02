@@ -256,7 +256,11 @@ void rtstate_remote_reply(struct rtstate_remote* remote, uint32_t slot, const ui
                 if (remote->links[i].route >> 16 == handle) {
                     remote->links[i] = (struct rtstate_route){0};
                 }
+                /* Which player it was isn't known here. Those who are
+                 * left come back with the game's next look at them. */
+                remote->types[i] = 0;
             }
+            remote->players = 0;
         }
         return;
     }
@@ -428,13 +432,20 @@ int rtstate_other_done(struct rtstate_pending* p) {
     return 1;
 }
 
+/* IOS answers the wait for the Reset and Power buttons with 0 and leaves
+ * the button in the buffer. The other answers are a number of bytes. */
+static uint32_t rtstate_reply_bytes(uint32_t slot, int32_t result, uint32_t room) {
+    if (result < 0) return 0;
+    return slot == RTSTATE_SYSTEM || (uint32_t)result > room ? room : (uint32_t)result;
+}
+
 int rtstate_hold_reply(struct rtstate_pending* p, uint32_t slot, int32_t result, const uint8_t* data) {
     uint32_t i;
+    uint32_t bytes;
     if (slot >= RTSTATE_REQUESTS || !(p->open & (1u << slot)) || (p->held & (1u << slot))) return 0;
-    if (result > 0 && (!data || (uint32_t)result > p->request[slot].bytes)) return 0;
-    if (result > 0) {
-        for (i = 0; i < (uint32_t)result; ++i) p->data[slot][i] = data[i];
-    }
+    bytes = rtstate_reply_bytes(slot, result, p->request[slot].bytes);
+    if (bytes && (!data || (result > 0 && (uint32_t)result > p->request[slot].bytes))) return 0;
+    for (i = 0; i < bytes; ++i) p->data[slot][i] = data[i];
     p->result[slot] = (uint32_t)result;
     p->held |= 1u << slot;
     p->order[p->count++] = slot;
@@ -491,10 +502,9 @@ int rtstate_deliver(struct rtstate_pending* p, uint32_t* header, uint8_t* output
     if (!p->count || !header) return 0;
     slot = p->order[0];
     result = (int32_t)p->result[slot];
-    if (result > 0) {
-        uint32_t bytes = (uint32_t)result;
-        if (bytes > p->request[slot].bytes) bytes = p->request[slot].bytes;
-        if (!output || room < bytes) return 0;
+    {
+        const uint32_t bytes = rtstate_reply_bytes(slot, result, p->request[slot].bytes);
+        if (bytes && (!output || room < bytes)) return 0;
         for (i = 0; i < bytes; ++i) output[i] = p->data[slot][i];
     }
     header[0] = 8;
@@ -810,6 +820,9 @@ static struct rtstate_replies* rtstate_queue(volatile uint32_t* state) {
     return (struct rtstate_replies*)(rtstate_slots(state) + 3);
 }
 
+/* The block for rtstate_nudge, in the card request's page. */
+#define RTSTATE_NUDGE_OFFSET 768u
+
 static int rtstate_keep(volatile uint32_t* state, uint32_t answer) {
     struct rtstate_replies* queue = rtstate_queue(state);
     uint32_t i;
@@ -958,9 +971,7 @@ uint32_t rtstate_answer(uint32_t address, volatile uint32_t* state) {
         address = slot->game.header;
         header = (uint32_t*)(address | 0x80000000u);
         output = (uint8_t*)(slot->game.output | 0x80000000u);
-        bytes = slot->request[1];
-        if ((int32_t)bytes < 0) bytes = 0;
-        if (bytes > slot->game.bytes) bytes = slot->game.bytes;
+        bytes = rtstate_reply_bytes(i, (int32_t)slot->request[1], slot->game.bytes);
         rtstate_remote_reply(rtstate_remote_at(state), i, slot->output, bytes);
         rtstate_cipher_reply(rtstate_cipher_at(state), i, slot->output, bytes);
         for (j = 0; j < bytes; ++j) output[j] = slot->output[j];
@@ -997,6 +1008,7 @@ struct rtstate_controls {
     uint32_t replacing;
     uint32_t logged;
     uint32_t sample;  /* last game buffer for checking held buttons in Dolphin */
+    uint32_t nudged;  /* rtstate_nudge's request has no answer yet */
     struct rtstate_hold hold[8];
 };
 
@@ -1079,26 +1091,35 @@ static void rtstate_bar(volatile uint32_t* state, uint32_t color, int feedback) 
 /* The crash recorder discards other answers.
  * A game that must run again needs its interrupt, so leave the last
  * answer asserted and let the SDK take the saved answer in its place. */
+/* A reply to the game is kept. One to a request of ours that was given up
+ * on goes nowhere: the game never sent it. */
+static int rtstate_take(volatile uint32_t* state, uint32_t answer) {
+    const uint32_t card = state[111] & 0x3FFFFFFFu;
+    return answer == card || answer == card + RTSTATE_NUDGE_OFFSET || rtstate_keep(state, answer);
+}
+
 /* Send the block at `physical` and take its answer. Replies to the game's
  * own requests are kept. With `last`, one of them goes out with this answer's
- * interrupt. 0: not sent or refused. -1: no answer within a second. */
-static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int last) {
+ * interrupt. `sent`: it went out earlier, only look whether it is answered.
+ * 0: not sent or refused. -1: no answer, within a second if sent now. */
+static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int last, int sent) {
     volatile uint32_t* ipc = (volatile uint32_t*)0xCD000000u;
-    const uint32_t card = state[111] & 0x3FFFFFFFu;
     uint32_t start;
     uint32_t i;
-    state[117] = ipc[1];
-    if (state[117] & 3u) return 0;
-    if (state[117] & 4u) {
-        /* A game reply can arrive between two sectors, even if neither
-         * call was interrupted. Keep it for the final card interrupt. */
-        if (!rtstate_keep(state, ipc[2])) return 0;
-        ipc[1] = (state[117] & 0x30u) | 4u;
-        ipc[12] = 0x40000000u;
-        ipc[1] = (state[117] & 0x30u) | 8u;
+    if (!sent) {
+        state[117] = ipc[1];
+        if (state[117] & 3u) return 0;
+        if (state[117] & 4u) {
+            /* A game reply can arrive between two sectors, even if neither
+             * call was interrupted. Keep it for the final card interrupt. */
+            if (!rtstate_take(state, ipc[2])) return 0;
+            ipc[1] = (state[117] & 0x30u) | 4u;
+            ipc[12] = 0x40000000u;
+            ipc[1] = (state[117] & 0x30u) | 8u;
+        }
+        ipc[0] = physical;
+        ipc[1] = (ipc[1] & 0x30u) | 1u;
     }
-    ipc[0] = physical;
-    ipc[1] = (ipc[1] & 0x30u) | 1u;
     start = rtstate_ticks();
     for (;;) {
         uint32_t control = ipc[1];
@@ -1115,8 +1136,7 @@ static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int las
                 for (i = 0; i < queue->count; ++i) queue->blocks[i] = queue->blocks[i + 1];
                 break;
             }
-            /* A card request given up on can still be answered. */
-            if (answer != physical && answer != card && !rtstate_keep(state, answer)) {
+            if (answer != physical && !rtstate_take(state, answer)) {
                 state[112] = 4;
                 return 0;
             }
@@ -1125,7 +1145,7 @@ static int rtstate_exchange(volatile uint32_t* state, uint32_t physical, int las
             ipc[1] = (control & 0x30u) | 8u;
             if (answer == physical) break;
         }
-        if (rtstate_ticks() - start >= RTSTATE_SECOND) return -1;
+        if (sent || rtstate_ticks() - start >= RTSTATE_SECOND) return -1;
     }
     return 1;
 }
@@ -1141,7 +1161,7 @@ static int rtstate_sectors(volatile uint32_t* state, uint32_t sector, uint32_t c
     rtstate_card_request(block, physical, state[109], state[110], sector, count, (uint32_t)buffer, writing);
     rt_flush(buffer, count * 512u);
     rt_flush(block, 192);
-    answered = rtstate_exchange(state, physical, last);
+    answered = rtstate_exchange(state, physical, last, 0);
     if (answered < 0) {
         state[109] = UINT32_MAX;
         state[112] = 3;
@@ -1192,14 +1212,17 @@ static uint32_t rtstate_identity(volatile uint32_t* state) {
 
 /* Closing a handle that was never opened is refused at once. Its answer
  * brings the interrupt a kept reply needs, with the card at rest or lost. */
-static int rtstate_nudge(volatile uint32_t* state) {
-    uint32_t* block = (uint32_t*)(state[111] + 768u);
+static void rtstate_nudge(volatile uint32_t* state) {
+    uint32_t* block = (uint32_t*)(state[111] + RTSTATE_NUDGE_OFFSET);
+    uint32_t* const nudged = &rtstate_controls_at(state)->nudged;
     uint32_t i;
-    for (i = 0; i < 16; ++i) block[i] = 0;
-    block[0] = 2;
-    block[2] = UINT32_MAX;
-    rt_flush(block, 64);
-    return rtstate_exchange(state, (uint32_t)block & 0x3FFFFFFFu, 1);
+    if (!*nudged) {
+        for (i = 0; i < 16; ++i) block[i] = 0;
+        block[0] = 2;
+        block[2] = UINT32_MAX;
+        rt_flush(block, 64);
+    }
+    *nudged = rtstate_exchange(state, (uint32_t)block & 0x3FFFFFFFu, 1, *nudged != 0) < 0;
 }
 
 /* A used card seldom has 80 MiB free in one piece. `at` counts the state
@@ -1643,7 +1666,7 @@ void rtstate_poll(volatile uint32_t* state) {
     }
     if (state[5] == 9) {
         if (state[114]) return;
-        if (rtstate_queue(state)->count && rtstate_nudge(state) < 0) state[5] = 0;
+        if (rtstate_queue(state)->count) rtstate_nudge(state);
         if (!rtstate_queue(state)->count) state[5] = 0;
         return;
     }
@@ -1748,7 +1771,11 @@ void rtstate_poll(volatile uint32_t* state) {
         state[115] = 0;
         rtstate_controls_at(state)->started = rtstate_ticks();
         if (state[116] == 5) {
-            const int result = rtstate_match_card(state, fs, 1);
+            /* What does not even match itself, as with a Remote that has
+             * just gone, could never be loaded: keep the older state. */
+            const struct rtstate_remote* const remote = rtstate_remote_at(state);
+            int result = rtstate_remote_check(remote, remote, 0, 1, 1);
+            if (result == RTSTATE_FINISHED) result = rtstate_match_card(state, fs, 1);
             if (result == RTSTATE_FINISHED) {
                 rtstate_targets(state, entries, 1);
                 rtstate_save(state);

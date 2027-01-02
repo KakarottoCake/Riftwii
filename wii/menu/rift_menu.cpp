@@ -12341,6 +12341,12 @@ bool riftwii::wii::NetplayPackList(const FrontendState& state, NetPackList& pack
 	return true;
 }
 
+// Both put code into the game at the same place.
+static bool CheatsStopSaveStates(const FrontendState& state)
+{
+	return state.model.game.cheats && !AppliedCheatNames(state).empty();
+}
+
 static std::string CheatsValue(const riftwii::GameSettings& g, const std::set<std::string>& picked)
 {
 	if (!g.cheats) return tr("Off");
@@ -12698,7 +12704,7 @@ static void BuildGameRows(const FrontendState& state, std::vector<FlowRow>& rows
 		if (!riftwii::wii_state_refusal(state.game_id, states)) {
 			const bool on = state.model.game.wii_save_states;
 			FlowRow row = MenuRow(FlowRow::Kind::Toggle, tr("Save states"), on ? tr("On") : tr("Off"), on);
-			if (state.model.game.cheats && !AppliedCheatNames(state).empty()) {
+			if (CheatsStopSaveStates(state)) {
 				row = MenuRow(FlowRow::Kind::Option, tr("Save states"), tr("Not with cheats"), false);
 				row.dim = true;
 			}
@@ -20017,7 +20023,9 @@ static void MenuGameSettings(FrontendState& state, bool& coverAsked)
 			else if (ref.what == RowRef::What::GcSaveStates)
 				game.gc_save_states = game.gc_save_states == "on" ? "off" : "on";
 			else if (ref.what == RowRef::What::WiiSaveStates)
-				game.wii_save_states = !game.wii_save_states;
+			{
+				if (!CheatsStopSaveStates(state)) game.wii_save_states = !game.wii_save_states;
+			}
 			else if (ref.what == RowRef::What::GcWidth) game.gc_width = StepValue(kWidths, game.gc_width, direction);
 			else if (ref.what == RowRef::What::GcSpeed) game.gc_speed = game.gc_speed == "60" ? "50" : "60";
 			else if (ref.what == RowRef::What::GcVolume) game.gc_volume = StepValue(kGcVolumeChoices, game.gc_volume, direction);

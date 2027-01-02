@@ -470,6 +470,7 @@ void RunAutorun() {
             options.dlc_dir = mods.dlc_dir;
             options.netplay_packs = mods.netplay_packs;
             options.netplay_files = mods.files_print;
+            options.state_files = mods.state_files;
             options.netplay_media = mods.netplay_media;
             // As launch above: a network game takes no pack's files or patches
             // yet, whichever command compiled them.

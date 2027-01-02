@@ -681,6 +681,7 @@ static void set_mod_options(BootOptions& options, CompiledMod& mod, const SaveOv
     options.dlc_dir = mod.dlc_dir;
     options.netplay_packs = std::move(mod.netplay_packs);
     options.netplay_files = mod.files_print;
+    options.state_files = mod.state_files;
     options.netplay_media = std::move(mod.netplay_media);
     if (!xml_saves && !saves.note.empty()) logf("Saves: %s\n", saves.note.c_str());
 }

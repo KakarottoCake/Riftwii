@@ -12,9 +12,9 @@ Hold - and + for a second with Down to save or Up to load. Use a disposable
 Dolphin profile and card. The game uses one 80 MiB file at
 `sd:/riftwii/wii/states/<ID>.state`, in up to 256 pieces on the card.
 Keep it private. Use only your own states. A restart allows another save to the same file if the
-size, signature and game ID match or the header is blank. It is blank in a
-new file, and after a save that was cut short: there is then nothing to
-load until the next save. A file with another signature or game is left alone.
+size, signature and game ID match. The header is blank in a new file, and
+after a save that was cut short: there is then nothing to load until the
+next save. Sector 7 then tells whose file it is. Any other file is left alone.
 
 The image ends at `0x93600000`, where most IOS versions begin. If the
 game's IOS begins lower, save states stay off for that launch and boot.log
@@ -23,7 +23,8 @@ says so.
 For a pack or a redirected save, RiftWii prepares the state file before
 handing the card to the resident file server. Both then use the same open
 card. A virtual SD card, a separate controller Reset handler and d2x's
-own SD file system still rule out states. An SD game uses d2x's sector and count
+own SD file system still rule out states. So does a game with the SDK's SD
+card driver, unless the resident file server runs and passes its commands on. An SD game uses d2x's sector and count
 vectors even without a resident. A USB game uses the SD slot for states.
 
 Each of the 1,248 blocks holds 64 KiB before packing. The runtime checks
@@ -358,7 +359,7 @@ It then uses the effective settings and compiled replacements.
 Favorites and cover choices do not enter it. Memory patches include the
 bytes read from value files. RiftWii records paths, sizes, modification
 times and first clusters during pack lookup. It checks the redirect table,
-executable, the game's image file, cheats, inline data, RVZ and group extents and the group bytes
+executable, the game's image file and its TMD, picture and controller options, cheats, inline data, RVZ and group extents and the group bytes
 already in memory. It samples the first and last sectors of the RVZ and
 of large SD and USB redirects. USB sampling requires 512-byte sectors. Small redirects are sampled only near the start
 of the list. An in-place edit with unchanged size, location and timestamp

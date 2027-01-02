@@ -32,6 +32,7 @@ struct WiiStateOptions {
     bool channel = false;
     bool virtual_sd = false;
     bool card_busy = false;
+    bool game_card = false;
 };
 
 // A null reason permits looking for the hooks. The installer must still
@@ -44,6 +45,7 @@ inline const char* wii_state_refusal(const std::string& id, const WiiStateOption
     if (options.code_build) return "Wii save states are unavailable for code builds.";
     if (options.virtual_sd) return "Wii save states need the physical SD card to themselves.";
     if (options.card_busy) return "Another part of the game needs the SD card.";
+    if (options.game_card) return "The game uses the SD card itself.";
     if (!game_has_no_online(id)) return "The game may support online play.";
     if (game_keeps_mem2_bottom(id) || game_runs_no_mem2_code(id))
         return "The game cannot keep the save state code at the bottom of MEM2.";
