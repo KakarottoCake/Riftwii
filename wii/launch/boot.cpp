@@ -2996,6 +2996,9 @@ std::uint32_t state_floor_at_mem2_top() {
 bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const SavegameOptions& savegame,
                         const DlcOptions& dlc, const RvzResidentOptions& rvz, WiinetSession& wiinet,
                         std::uint32_t required, FileDeviceOffReason file_device_off, std::string& error) {
+    // Before state_floor_at_mem2_top lowers it: a pack may still write to the
+    // memory between, except where the launch keeps something.
+    const std::uint32_t first_arena2_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
     bool force_ios_fields = options.preserve_current_ios;
     if (!options.preserve_current_ios) ProgressStage("Starting the game's IOS", 62);
     if (options.preserve_current_ios) {
@@ -4344,7 +4347,8 @@ bool boot_after_unmount(const DiscProbe& probe, BootOptions& options, const Save
             exclusions.push_back(MemoryRegion{resident.data_base, resident.data_bytes});
             exclusions.push_back(MemoryRegion{resident.stage_base, kMem2End - resident.stage_base});
         } else {
-            const std::uint32_t arena2_end = reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi());
+            const std::uint32_t arena2_end =
+                std::max(first_arena2_end, reinterpret_cast<std::uint32_t>(SYS_GetArena2Hi()));
             writable.push_back(MemoryRegion{kMem2Start, arena2_end > kMem2Start ? arena2_end - kMem2Start : 0});
         }
         if (return_stub != 0) exclusions.push_back(MemoryRegion{return_stub, 32});
